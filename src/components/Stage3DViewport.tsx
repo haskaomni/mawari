@@ -18,6 +18,7 @@ import {
   clampStageCamera,
   computeStageVerticalMetrics,
   detectActiveShot,
+  findNearestLoadedFrameIdx,
   getShotPresetCamera,
   zoomStageAtPoint,
 } from '../lib/stageCamera';
@@ -53,6 +54,14 @@ function releaseCanvas(canvas: HTMLCanvasElement | null | undefined) {
   canvas.height = 0;
 }
 
+function scheduleReleaseCanvas(canvas: HTMLCanvasElement | null | undefined, delayMs = 180) {
+  if (!canvas) return;
+  window.setTimeout(() => releaseCanvas(canvas), delayMs);
+}
+
+const MOBILE_CUTOUT_MAX_DIM = 720;
+const MOBILE_CACHE_MAX = 36;
+
 function isMobileTouchDevice(): boolean {
   if (typeof window === 'undefined') return false;
   const coarse = window.matchMedia?.('(pointer: coarse)').matches ?? false;
@@ -85,9 +94,13 @@ export const Stage3DViewport = React.forwardRef<Stage3DViewportHandle, Stage3DVi
     const imagesRef = useRef<Array<HTMLImageElement | null>>([]);
     const fallbackImageRef = useRef<HTMLImageElement | null>(null);
     const cutoutCacheRef = useRef<Map<string, HTMLCanvasElement>>(new Map());
+    const lastDrawnFrameRef = useRef<HTMLImageElement | HTMLCanvasElement | null>(null);
+    const lastDrawnAssetIdRef = useRef<string>('');
     const blendCanvasRef = useRef<HTMLCanvasElement | null>(null);
     const activeAssetIdRef = useRef<string>(asset.id);
     const isMobileRef = useRef<boolean>(isMobileTouchDevice());
+    const needsRenderRef = useRef<boolean>(true);
+    const lastRenderSigRef = useRef<string>('');
     const [loadedCount, setLoadedCount] = useState(0);
     const [hasInteracted, setHasInteracted] = useState(false);
     const [activePreset, setActivePreset] = useState(0);
@@ -174,6 +187,24 @@ export const Stage3DViewport = React.forwardRef<Stage3DViewportHandle, Stage3DVi
       cutoutCacheRef.current.clear();
     }, []);
 
+    // Mark canvas dirty whenever settings or loaded frames change
+    useEffect(() => {
+      needsRenderRef.current = true;
+    }, [
+      asset.id,
+      loadedCount,
+      settings.theme,
+      settings.pedestalEnabled,
+      settings.cutoutEnabled,
+      settings.cutoutTolerance,
+      settings.acrylicCaseEnabled,
+      settings.interpEnabled,
+      settings.autoRotate,
+      settings.zoom,
+      settings.panX,
+      settings.panY,
+    ]);
+
     // Load 120 frames for the current asset (frame 0 + front cover prioritized & decoded for iOS Safari)
     useEffect(() => {
       activeAssetIdRef.current = asset.id;
@@ -181,6 +212,10 @@ export const Stage3DViewport = React.forwardRef<Stage3DViewportHandle, Stage3DVi
       velRef.current = 0;
       tweenTargetRef.current = null;
       setActivePreset(0);
+      lastDrawnFrameRef.current = null;
+      lastDrawnAssetIdRef.current = asset.id;
+      needsRenderRef.current = true;
+      lastRenderSigRef.current = '';
       clearCutoutCache();
       fallbackImageRef.current = null;
       setLoadedCount(0);
@@ -332,14 +367,21 @@ export const Stage3DViewport = React.forwardRef<Stage3DViewportHandle, Stage3DVi
           const img = imagesRef.current[foundIdx];
           if (img && img.naturalWidth) {
             const key = `${assetId}:${foundIdx}:${tolerance}`;
-            const cut = cutoutCanvasFrameSafe(img, tolerance, true);
+            const cut = cutoutCanvasFrameSafe(
+              img,
+              tolerance,
+              true,
+              mobile ? MOBILE_CUTOUT_MAX_DIM : undefined
+            );
             if (cut) {
-              const maxCache = mobile ? 20 : Math.max(240, n + 16);
+              const maxCache = mobile ? MOBILE_CACHE_MAX : Math.max(240, n + 16);
               if (cutoutCacheRef.current.size >= maxCache) {
-                const firstKey = cutoutCacheRef.current.keys().next().value;
-                if (firstKey) {
-                  releaseCanvas(cutoutCacheRef.current.get(firstKey));
-                  cutoutCacheRef.current.delete(firstKey);
+                for (const [oldKey, oldCanvas] of cutoutCacheRef.current.entries()) {
+                  if (oldCanvas !== lastDrawnFrameRef.current) {
+                    cutoutCacheRef.current.delete(oldKey);
+                    scheduleReleaseCanvas(oldCanvas);
+                    break;
+                  }
                 }
               }
               cutoutCacheRef.current.set(key, cut);
@@ -367,39 +409,71 @@ export const Stage3DViewport = React.forwardRef<Stage3DViewportHandle, Stage3DVi
 
     const getDrawableFrame = useCallback(
       (idx: number): HTMLImageElement | HTMLCanvasElement | null => {
-        let resolvedKey = `${activeAssetIdRef.current}:${idx}`;
-        let img = imagesRef.current[idx];
-        if (!img || !img.naturalWidth) {
-          const frame0 = imagesRef.current[0];
-          if (frame0 && frame0.naturalWidth) {
-            img = frame0;
-            resolvedKey = `${activeAssetIdRef.current}:0`;
-          } else if (fallbackImageRef.current && fallbackImageRef.current.naturalWidth) {
-            img = fallbackImageRef.current;
-            resolvedKey = `${activeAssetIdRef.current}:fallback`;
-          } else {
-            return null;
-          }
+        const assetId = activeAssetIdRef.current;
+        const nearestIdx = findNearestLoadedFrameIdx(
+          imagesRef.current,
+          idx,
+          (im) => im.naturalWidth > 0
+        );
+        let resolvedKey = '';
+        let img: HTMLImageElement | null = null;
+        if (nearestIdx >= 0) {
+          img = imagesRef.current[nearestIdx];
+          resolvedKey = `${assetId}:${nearestIdx}`;
+        } else if (fallbackImageRef.current && fallbackImageRef.current.naturalWidth) {
+          img = fallbackImageRef.current;
+          resolvedKey = `${assetId}:fallback`;
+        } else {
+          return null;
         }
+        if (!img) return null;
+
         const s = settingsRef.current;
-        if (!s.cutoutEnabled) return img;
+        if (!s.cutoutEnabled) {
+          lastDrawnFrameRef.current = img;
+          lastDrawnAssetIdRef.current = assetId;
+          return img;
+        }
 
         const key = `${resolvedKey}:${s.cutoutTolerance}`;
         const cached = cutoutCacheRef.current.get(key);
-        if (cached) return cached;
+        if (cached) {
+          // Promote to MRU tail for proper LRU eviction
+          cutoutCacheRef.current.delete(key);
+          cutoutCacheRef.current.set(key, cached);
+          lastDrawnFrameRef.current = cached;
+          lastDrawnAssetIdRef.current = assetId;
+          return cached;
+        }
 
-        const cut = cutoutCanvasFrameSafe(img, s.cutoutTolerance, true);
-        if (!cut) return img;
+        const mobile = isMobileRef.current;
+        const cut = cutoutCanvasFrameSafe(
+          img,
+          s.cutoutTolerance,
+          true,
+          mobile ? MOBILE_CUTOUT_MAX_DIM : undefined
+        );
+        if (!cut) {
+          // Prefer last good frame of current asset over flashing an un-cutout white box
+          if (lastDrawnFrameRef.current && lastDrawnAssetIdRef.current === assetId) {
+            return lastDrawnFrameRef.current;
+          }
+          return img;
+        }
 
-        const maxCache = isMobileRef.current ? 20 : Math.max(240, imagesRef.current.length + 16);
+        const maxCache = mobile ? MOBILE_CACHE_MAX : Math.max(240, imagesRef.current.length + 16);
         if (cutoutCacheRef.current.size >= maxCache) {
-          const firstKey = cutoutCacheRef.current.keys().next().value;
-          if (firstKey) {
-            releaseCanvas(cutoutCacheRef.current.get(firstKey));
-            cutoutCacheRef.current.delete(firstKey);
+          for (const [oldKey, oldCanvas] of cutoutCacheRef.current.entries()) {
+            if (oldCanvas !== lastDrawnFrameRef.current) {
+              cutoutCacheRef.current.delete(oldKey);
+              scheduleReleaseCanvas(oldCanvas);
+              break;
+            }
           }
         }
         cutoutCacheRef.current.set(key, cut);
+        lastDrawnFrameRef.current = cut;
+        lastDrawnAssetIdRef.current = assetId;
         return cut;
       },
       []
@@ -600,6 +674,40 @@ export const Stage3DViewport = React.forwardRef<Stage3DViewportHandle, Stage3DVi
         const dark = s.theme === 'obsidian' || s.theme === 'cyber';
         const cyber = s.theme === 'cyber';
 
+        const n = imagesRef.current.length;
+        const a = normAngle(angleRef.current);
+        const sampleAngle = invertSpinRef.current ? normAngle(360 - a) : a;
+        const exact = n > 0 ? (sampleAngle / 360) * n : 0;
+        const idxA = n > 0 ? Math.floor(exact) % n : 0;
+        const idxB = n > 0 ? (idxA + 1) % n : 0;
+        const frac = exact - Math.floor(exact);
+        const smoothFrac = frac * frac * (3 - 2 * frac);
+        const nearestIdx = idxA;
+        const cam = renderCamRef.current;
+        const clamped = clampStageCamera(cam.zoom, cam.panX, cam.panY, s.pedestalEnabled);
+
+        const isMoving =
+          dragRef.current.active ||
+          pinchRef.current.active ||
+          s.autoRotate ||
+          tweenTargetRef.current !== null ||
+          Math.abs(velRef.current) > 0.5;
+        const isWrapSeam = idxA === n - 1 && idxB === 0;
+        const useInterp =
+          n > 0 &&
+          s.interpEnabled &&
+          isMoving &&
+          !isWrapSeam &&
+          frac > 0.02 &&
+          frac < 0.98;
+
+        const sig = `${activeAssetIdRef.current}|${nearestIdx}|${useInterp ? smoothFrac.toFixed(2) : '-'}|${clamped.zoom.toFixed(3)}|${clamped.panX.toFixed(4)}|${clamped.panY.toFixed(4)}|${s.theme}|${s.pedestalEnabled}|${s.cutoutEnabled}|${s.cutoutTolerance}|${s.acrylicCaseEnabled}|${cw}|${ch}|${invertSpinRef.current}`;
+        if (!dark && !needsRenderRef.current && sig === lastRenderSigRef.current) {
+          return;
+        }
+        needsRenderRef.current = false;
+        lastRenderSigRef.current = sig;
+
         ctx.clearRect(0, 0, cw, ch);
 
         // Ambient floating showcase motes on dark themes
@@ -619,39 +727,12 @@ export const Stage3DViewport = React.forwardRef<Stage3DViewportHandle, Stage3DVi
           ctx.restore();
         }
 
-        const n = imagesRef.current.length;
         if (n === 0) return;
 
-        const a = normAngle(angleRef.current);
-        const sampleAngle = invertSpinRef.current ? normAngle(360 - a) : a;
-        const exact = (sampleAngle / 360) * n;
-        const idxA = Math.floor(exact) % n;
-        const idxB = (idxA + 1) % n;
-        const frac = exact - Math.floor(exact);
-        const smoothFrac = frac * frac * (3 - 2 * frac);
-        const nearestIdx = Math.floor(exact) % n;
-
-        const isMoving =
-          dragRef.current.active ||
-          s.autoRotate ||
-          tweenTargetRef.current !== null ||
-          Math.abs(velRef.current) > 0.5;
-        const isWrapSeam = idxA === n - 1 && idxB === 0;
-        const useInterp =
-          s.interpEnabled &&
-          isMoving &&
-          !isWrapSeam &&
-          frac > 0.02 &&
-          frac < 0.98;
-
-        const drawA = useInterp
-          ? getDrawableFrame(idxA) || getDrawableFrame(0)
-          : getDrawableFrame(nearestIdx) || getDrawableFrame(0);
+        const drawA = useInterp ? getDrawableFrame(idxA) : getDrawableFrame(nearestIdx);
         const drawB = useInterp ? getDrawableFrame(idxB) : null;
 
         // Calculate stage layout anchored at chest/shoulder pivot so head stays visible when zooming
-        const cam = renderCamRef.current;
-        const clamped = clampStageCamera(cam.zoom, cam.panX, cam.panY, s.pedestalEnabled);
         const metrics = computeStageVerticalMetrics(s.pedestalEnabled);
         const refImg = drawA;
         const iw = refImg
@@ -779,24 +860,29 @@ export const Stage3DViewport = React.forwardRef<Stage3DViewportHandle, Stage3DVi
       [getDrawableFrame, onTelemetry]
     );
 
-    // ResizeObserver for crisp DPR rendering
+    // ResizeObserver for crisp DPR rendering without clearing/flashing canvas needlessly
     useEffect(() => {
       const el = containerRef.current;
       const canvas = canvasRef.current;
       if (!el || !canvas) return;
       const updateSize = () => {
         const rect = el.getBoundingClientRect();
-        const dpr = Math.min(window.devicePixelRatio || 1, 2.25);
-        canvas.width = Math.max(1, Math.round(rect.width * dpr));
-        canvas.height = Math.max(1, Math.round(rect.height * dpr));
+        const dpr = Math.min(window.devicePixelRatio || 1, isMobileRef.current ? 2 : 2.25);
+        const nextW = Math.max(1, Math.round(rect.width * dpr));
+        const nextH = Math.max(1, Math.round(rect.height * dpr));
+        if (canvas.width === nextW && canvas.height === nextH) return;
+        canvas.width = nextW;
+        canvas.height = nextH;
+        needsRenderRef.current = true;
+        renderScene(performance.now() / 1000);
       };
       updateSize();
       const ro = new ResizeObserver(updateSize);
       ro.observe(el);
       return () => ro.disconnect();
-    }, []);
+    }, [renderScene]);
 
-    // Main RAF loop
+    // Main RAF loop (skips idle redraws on light themes to prevent iPhone GPU throttling)
     useEffect(() => {
       let rafId = 0;
       let last = performance.now();
@@ -805,6 +891,7 @@ export const Stage3DViewport = React.forwardRef<Stage3DViewportHandle, Stage3DVi
         last = now;
 
         const s = settingsRef.current;
+        let animating = false;
 
         // Smooth camera interpolation toward target settings (except while actively panning)
         if (dragRef.current.mode !== 'panY' && dragRef.current.mode !== 'pan') {
@@ -815,13 +902,17 @@ export const Stage3DViewport = React.forwardRef<Stage3DViewportHandle, Stage3DVi
           const dx = target.panX - cam.panX;
           const dy = target.panY - cam.panY;
           if (Math.abs(dz) < 0.0005 && Math.abs(dx) < 0.0005 && Math.abs(dy) < 0.0005) {
-            cam.zoom = target.zoom;
-            cam.panX = target.panX;
-            cam.panY = target.panY;
+            if (cam.zoom !== target.zoom || cam.panX !== target.panX || cam.panY !== target.panY) {
+              cam.zoom = target.zoom;
+              cam.panX = target.panX;
+              cam.panY = target.panY;
+              animating = true;
+            }
           } else {
             cam.zoom += dz * alpha;
             cam.panX += dx * alpha;
             cam.panY += dy * alpha;
+            animating = true;
           }
         }
 
@@ -836,14 +927,20 @@ export const Stage3DViewport = React.forwardRef<Stage3DViewportHandle, Stage3DVi
             } else {
               angleRef.current = normAngle(angleRef.current + diff * Math.min(1, dt * 11));
             }
+            animating = true;
           } else if (Math.abs(velRef.current) > 0.5) {
             angleRef.current = normAngle(angleRef.current + velRef.current * dt);
             velRef.current *= Math.pow(0.06, dt);
+            animating = true;
           } else if (s.autoRotate) {
             angleRef.current = normAngle(angleRef.current + BASE_DEG_PER_SEC * s.speed * dt);
+            animating = true;
           }
         }
 
+        if (animating || dragRef.current.active || pinchRef.current.active) {
+          needsRenderRef.current = true;
+        }
         renderScene(now / 1000);
         rafId = requestAnimationFrame(tick);
       };
@@ -1153,7 +1250,7 @@ export const Stage3DViewport = React.forwardRef<Stage3DViewportHandle, Stage3DVi
       const now = performance.now();
       const dx = e.clientX - d.lastX;
       const dy = e.clientY - d.lastY;
-      const dt = Math.max(1, now - d.lastTime) / 1000;
+      const dt = Math.max(12, Math.min(80, now - d.lastTime)) / 1000;
       d.lastX = e.clientX;
       d.lastY = e.clientY;
       d.lastTime = now;
@@ -1187,11 +1284,13 @@ export const Stage3DViewport = React.forwardRef<Stage3DViewportHandle, Stage3DVi
         const clamped = clampStageCamera(cam.zoom, nextPanX, nextPanY, s.pedestalEnabled);
         cam.panX = clamped.panX;
         cam.panY = clamped.panY;
+        needsRenderRef.current = true;
       } else if (d.mode === 'rotate') {
         const w = Math.max(260, containerRef.current?.clientWidth || 400);
-        const deltaDeg = -(dx / w) * 340;
+        const deltaDeg = Math.max(-45, Math.min(45, -(dx / w) * 340));
         angleRef.current = normAngle(angleRef.current + deltaDeg);
-        velRef.current = deltaDeg / dt;
+        velRef.current = velRef.current * 0.45 + (deltaDeg / dt) * 0.55;
+        needsRenderRef.current = true;
       }
     };
 
@@ -1216,6 +1315,7 @@ export const Stage3DViewport = React.forwardRef<Stage3DViewportHandle, Stage3DVi
       const d = dragRef.current;
       if (!d.active || d.pointerId !== e.pointerId) return;
       const finishedMode = d.mode;
+      const idleAfterLastMove = performance.now() - d.lastTime;
       d.active = false;
       d.mode = 'undecided';
       d.isForcedPan = false;
@@ -1232,7 +1332,11 @@ export const Stage3DViewport = React.forwardRef<Stage3DViewportHandle, Stage3DVi
         );
         onSettingsChange({ panX: clamped.panX, panY: clamped.panY });
       } else if (finishedMode === 'rotate') {
-        velRef.current = Math.max(-420, Math.min(420, velRef.current));
+        if (idleAfterLastMove > 80) {
+          velRef.current = 0;
+        } else {
+          velRef.current = Math.max(-360, Math.min(360, velRef.current));
+        }
       }
     };
 
@@ -1281,7 +1385,11 @@ export const Stage3DViewport = React.forwardRef<Stage3DViewportHandle, Stage3DVi
             : 'relative flex-1 min-w-0 min-h-[380px]'
         } overflow-hidden select-none touch-none ${cursorClass} stage-bg-${settings.theme}`}
       >
-        <canvas ref={canvasRef} className="w-full h-full block" />
+        <canvas
+          ref={canvasRef}
+          className="w-full h-full block"
+          style={{ transform: 'translateZ(0)', WebkitBackfaceVisibility: 'hidden' }}
+        />
 
         {/* Top HUD Bar (single safe row, zero overlap on 390px mobile) */}
         <div className="pointer-events-none absolute top-2.5 inset-x-2.5 sm:top-3.5 sm:inset-x-3.5 z-20 flex items-start justify-between gap-2">

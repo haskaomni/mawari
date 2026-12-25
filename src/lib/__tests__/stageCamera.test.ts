@@ -5,6 +5,7 @@ import {
   clampStageCamera,
   computeStageVerticalMetrics,
   detectActiveShot,
+  findNearestLoadedFrameIdx,
   getCharacterNormalizedSpan,
   getPanBounds,
   getShotPresetCamera,
@@ -105,5 +106,18 @@ describe('stageCamera', () => {
     const zoomedIn = zoomStageFromSlider({ zoom: 1.5, panX: 0.05, panY: 0.25 }, 2.2, true);
     expect(zoomedIn.zoom).toBe(2.2);
     expect(zoomedIn.panY).toBeCloseTo(0.25, 3);
+  });
+
+  it('findNearestLoadedFrameIdx picks closest ready frame with circular wrap-around', () => {
+    const empty: Array<string | null> = [null, null, null];
+    expect(findNearestLoadedFrameIdx(empty, 0)).toBe(-1);
+    expect(findNearestLoadedFrameIdx([], 0)).toBe(-1);
+
+    const frames: Array<string | null> = ['f0', null, null, null, 'f4', null];
+    expect(findNearestLoadedFrameIdx(frames, 0)).toBe(0);
+    expect(findNearestLoadedFrameIdx(frames, 5)).toBe(0); // wraps +1 -> 0 before -1 -> 4
+    expect(findNearestLoadedFrameIdx(frames, 3)).toBe(4);
+    expect(findNearestLoadedFrameIdx(frames, 4)).toBe(4);
+    expect(findNearestLoadedFrameIdx(frames, 2)).toBe(4);
   });
 });

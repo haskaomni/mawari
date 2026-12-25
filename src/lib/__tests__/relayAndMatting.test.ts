@@ -14,7 +14,11 @@ import {
   buildTextToPortraitPrompt,
   generateRandomCharacterIdea,
 } from '../prompts';
-import { computeBorderFloodFillMask, hasVisibleRgbaPixels } from '../localMatting';
+import {
+  computeBorderFloodFillMask,
+  computeCutoutTargetSize,
+  hasVisibleRgbaPixels,
+} from '../localMatting';
 
 describe('relayConfig URL normalization', () => {
   it('avoids duplicate /v1/v1 when baseUrl already ends with /v1', () => {
@@ -241,5 +245,12 @@ describe('computeBorderFloodFillMask (perimeter BFS matting)', () => {
 
     const visible = new Uint8ClampedArray([0, 0, 0, 0, 200, 180, 160, 255]);
     expect(hasVisibleRgbaPixels(visible)).toBe(true);
+  });
+
+  it('computeCutoutTargetSize scales proportionally only when exceeding maxDim', () => {
+    expect(computeCutoutTargetSize(540, 960)).toEqual({ width: 540, height: 960 });
+    expect(computeCutoutTargetSize(540, 960, 1080)).toEqual({ width: 540, height: 960 });
+    expect(computeCutoutTargetSize(540, 960, 720)).toEqual({ width: 405, height: 720 });
+    expect(computeCutoutTargetSize(0, 960, 720)).toEqual({ width: 0, height: 0 });
   });
 });

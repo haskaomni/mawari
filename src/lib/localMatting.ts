@@ -229,21 +229,43 @@ export function hasVisibleRgbaPixels(rgba: Uint8ClampedArray): boolean {
 }
 
 /**
+ * 计算离屏去背缓存的目标尺寸：在移动端适当限制最大边长（例如 720px），
+ * 可大幅降低 BFS 去背耗时与 iOS WebKit GPU 显存占用，同时保持视网膜屏清晰度。
+ */
+export function computeCutoutTargetSize(
+  w: number,
+  h: number,
+  maxDim?: number
+): { width: number; height: number } {
+  if (w <= 0 || h <= 0) return { width: 0, height: 0 };
+  if (!maxDim || maxDim <= 0 || Math.max(w, h) <= maxDim) {
+    return { width: w, height: h };
+  }
+  const scale = maxDim / Math.max(w, h);
+  return {
+    width: Math.max(1, Math.round(w * scale)),
+    height: Math.max(1, Math.round(h * scale)),
+  };
+}
+
+/**
  * 安全版边缘连通去背：在 WebKit 未解码完成、Canvas 分配失败或输出全透明时
  * 立即释放离屏 Canvas 并返回 null，避免缓存空白帧导致展台白屏。
  */
 export function cutoutCanvasFrameSafe(
   img: HTMLImageElement | HTMLCanvasElement,
   tolerance = 28,
-  feather = true
+  feather = true,
+  maxDim?: number
 ): HTMLCanvasElement | null {
   const w = img instanceof HTMLImageElement ? img.naturalWidth : img.width;
   const h = img instanceof HTMLImageElement ? img.naturalHeight : img.height;
-  if (w <= 0 || h <= 0) return null;
+  const { width: tw, height: th } = computeCutoutTargetSize(w, h, maxDim);
+  if (tw <= 0 || th <= 0) return null;
 
   const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
+  canvas.width = tw;
+  canvas.height = th;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) {
     canvas.width = 0;
@@ -252,8 +274,8 @@ export function cutoutCanvasFrameSafe(
   }
 
   try {
-    ctx.drawImage(img, 0, 0, w, h);
-    const imgData = ctx.getImageData(0, 0, w, h);
+    ctx.drawImage(img, 0, 0, tw, th);
+    const imgData = ctx.getImageData(0, 0, tw, th);
     if (!hasVisibleRgbaPixels(imgData.data)) {
       canvas.width = 0;
       canvas.height = 0;
@@ -261,13 +283,13 @@ export function cutoutCanvasFrameSafe(
     }
     const { alphaMask, removedPixels } = computeBorderFloodFillMask(
       imgData.data,
-      w,
-      h,
+      tw,
+      th,
       tolerance,
       undefined,
       feather
     );
-    if (removedPixels >= w * h) {
+    if (removedPixels >= tw * th) {
       canvas.width = 0;
       canvas.height = 0;
       return null;

@@ -192,3 +192,30 @@ export function zoomStageFromSlider(
   }
   return clampStageCamera(targetZoom, camera.panX, camera.panY, pedestalEnabled);
 }
+
+/**
+ * 在环形帧数组中查找距离目标下标最近的已就绪帧下标。
+ * 当用户在移动端快速划过尚未解码完成的帧时，用最近邻帧代替跳回第 0 帧，避免闪回正面。
+ */
+export function findNearestLoadedFrameIdx<T>(
+  frames: ReadonlyArray<T | null | undefined>,
+  targetIdx: number,
+  isReady?: (item: T) => boolean
+): number {
+  const n = frames.length;
+  if (n === 0) return -1;
+  const base = ((Math.floor(targetIdx) % n) + n) % n;
+  const maxDist = Math.floor(n / 2);
+
+  for (let d = 0; d <= maxDist; d++) {
+    const right = (base + d) % n;
+    const rItem = frames[right];
+    if (rItem && (!isReady || isReady(rItem))) return right;
+    if (d > 0) {
+      const left = (base - d + n) % n;
+      const lItem = frames[left];
+      if (lItem && (!isReady || isReady(lItem))) return left;
+    }
+  }
+  return -1;
+}
