@@ -12,7 +12,7 @@
 [![Vite](https://img.shields.io/badge/Vite-6-646CFF.svg?logo=vite&logoColor=white)](https://vite.dev/)
 [![BYOK](https://img.shields.io/badge/Architecture-Pure%20Frontend%20%2F%20BYOK-E85D2A.svg)](#byok--api-リレー設定)
 
-[ライブデモ](https://3d.vibeshell.ai) · [無料クレジットを取得](https://vibeshell.ai/relay/) · [Issue を報告](https://github.com/haskaomni/mawari/issues)
+[ライブデモ](https://mawari.vibeshell.ai) · [無料クレジットを取得](https://vibeshell.ai/relay/) · [Issue を報告](https://github.com/haskaomni/mawari/issues)
 
 </div>
 
@@ -56,7 +56,7 @@
   - IndexedDB に保存されたキャラクターを、高精細サムネイル付きの **モバイル 2 列 / レスポンシブグリッド** または **3D ショーケース**（ホバー/スワイプで 360° プレビュー）で鑑賞できます。
   - 画像生成・背景除去・動画待機・フレーム抽出中にウィンドウを閉じても **バックグラウンドキュー** で処理が継続され、複数キャラを並行して作成できます。
 - **オフライン書き出し＆バックアップ**
-  - **単一 HTML ビューア**：全フレームを 1 ファイルに埋め込み、フルスクリーン鑑賞と [3d.vibeshell.ai](https://3d.vibeshell.ai) へのリンク付きで保存できます。
+  - **単一 HTML ビューア**：全フレームを 1 ファイルに埋め込み、フルスクリーン鑑賞と [mawari.vibeshell.ai](https://mawari.vibeshell.ai) へのリンク付きで保存できます。
   - **ZIP パック / フルバックアップ**：フレーム列とメタデータをそのまま保存し、いつでも再インポート可能です。
 - **モバイル最適化＆多言語対応**
   - ボトムシートモーダル、セーフエリア対応、重なりのないモバイル HUD、タッチ対応 3D カルーセルを実装。

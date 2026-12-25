@@ -12,7 +12,7 @@
 [![Vite](https://img.shields.io/badge/Vite-6-646CFF.svg?logo=vite&logoColor=white)](https://vite.dev/)
 [![BYOK](https://img.shields.io/badge/Architecture-Pure%20Frontend%20%2F%20BYOK-E85D2A.svg)](#byok--中转站配置)
 
-[在线体验](https://3d.vibeshell.ai) · [获取免费额度](https://vibeshell.ai/relay/) · [提交反馈](https://github.com/haskaomni/mawari/issues)
+[在线体验](https://mawari.vibeshell.ai) · [获取免费额度](https://vibeshell.ai/relay/) · [提交反馈](https://github.com/haskaomni/mawari/issues)
 
 </div>
 
@@ -56,7 +56,7 @@
   - 本地 IndexedDB 资产库，配备高清封面、**移动端双列 / 桌面响应式网格** 与 **3D 陈列台**（划动卡片即可实时预览 360° 旋转）。
   - 生图、抠图、视频轮询、抽帧过程中随时可关闭弹窗转入 **后台任务队列**，支持同时并行创建多个角色，完成后在左侧提示点击继续。
 - **离线导出与备份**
-  - **单文件 HTML 查看器**：内嵌全部帧数据，双击即可离线全屏把玩，并链接至 [3d.vibeshell.ai](https://3d.vibeshell.ai)。
+  - **单文件 HTML 查看器**：内嵌全部帧数据，双击即可离线全屏把玩，并链接至 [mawari.vibeshell.ai](https://mawari.vibeshell.ai)。
   - **ZIP 资产包 / 全量藏馆备份**：完整帧序列与元数据，随时拖回页面即可恢复。
 - **移动端适配与多语言**
   - 专为手机和平板优化（底部抽屉式弹窗、安全区 `safe-area` 适配、单行无重叠顶部 HUD、双指缩放、触摸滑动 3D 陈列台）。

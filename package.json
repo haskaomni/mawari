@@ -2,7 +2,7 @@
   "name": "mawari",
   "version": "1.0.0",
   "description": "Mawari (回り) — Pure-frontend open-source 360° 3D character creation studio and Web3D collectible showcase.",
-  "homepage": "https://3d.vibeshell.ai",
+  "homepage": "https://mawari.vibeshell.ai",
   "repository": {
     "type": "git",
     "url": "https://github.com/haskaomni/mawari.git"

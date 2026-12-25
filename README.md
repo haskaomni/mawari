@@ -12,7 +12,7 @@
 [![Vite](https://img.shields.io/badge/Vite-6-646CFF.svg?logo=vite&logoColor=white)](https://vite.dev/)
 [![BYOK](https://img.shields.io/badge/Architecture-Pure%20Frontend%20%2F%20BYOK-E85D2A.svg)](#byok--api-relay-setup)
 
-[Live Demo](https://3d.vibeshell.ai) · [Get Free Relay Token](https://vibeshell.ai/relay/) · [Report an Issue](https://github.com/haskaomni/mawari/issues)
+[Live Demo](https://mawari.vibeshell.ai) · [Get Free Relay Token](https://vibeshell.ai/relay/) · [Report an Issue](https://github.com/haskaomni/mawari/issues)
 
 </div>
 
@@ -56,7 +56,7 @@ There is **no backend server**. API requests go directly from your browser to yo
   - Collect characters locally in IndexedDB with HD covers, **2-column mobile / responsive desktop grid**, and an interactive **3D Carousel** with live hover/touch scrubbing.
   - Close the Creator Studio anytime during image generation, AI cutout, video polling, or frame extraction — tasks keep running in the **background queue** so you can create multiple characters in parallel.
 - **Self-Contained Export & Backup**
-  - **Standalone HTML Viewer**: Embeds all frames into a single offline `.html` file with fullscreen view and direct link to [3d.vibeshell.ai](https://3d.vibeshell.ai).
+  - **Standalone HTML Viewer**: Embeds all frames into a single offline `.html` file with fullscreen view and direct link to [mawari.vibeshell.ai](https://mawari.vibeshell.ai).
   - **ZIP Asset Bundle / Full Vault Backup**: Lossless frame sequences + metadata that can be dragged back into Mawari anytime.
 - **Mobile-First & Multilingual**
   - Responsive layout tailored for phones and tablets (bottom-sheet modals, safe-area inset support, uncluttered single-row mobile HUD, touch carousel, slide-out drawers).
