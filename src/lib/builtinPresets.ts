@@ -91,7 +91,7 @@ interface PresetManifest {
   style: CharacterAsset['style'];
   sourceType: 'builtin';
   frontImageUrl: string;
-  videoUrl: string;
+  videoUrl?: string;
   frameCount: number;
   frames: string[];
   width: number;
@@ -105,25 +105,132 @@ interface PresetManifest {
   note: string;
 }
 
-const BUILTIN_SLUGS = ['anime', 'realistic'] as const;
+export const DEFAULT_BUILTIN_ASSET_ID = 'builtin-christmas-cape';
 
-export const BUILTIN_ASSET_IDS = new Set([
-  'builtin-anime-01',
-  'builtin-realistic-01',
-]);
+const BUILTIN_SLUGS = [
+  'christmas-cape',
+  'christmas-qipao',
+  'baiyueguang',
+  'zhushazhi',
+  'anime',
+  'realistic',
+] as const;
 
-export function isBuiltinAssetId(id: string): boolean {
-  return BUILTIN_ASSET_IDS.has(id);
-}
+const BUILTIN_ID_TO_SLUG: Record<string, (typeof BUILTIN_SLUGS)[number]> = {
+  'builtin-christmas-cape': 'christmas-cape',
+  'christmas-cape': 'christmas-cape',
+  'builtin-christmas-qipao': 'christmas-qipao',
+  'christmas-qipao': 'christmas-qipao',
+  'builtin-baiyueguang': 'baiyueguang',
+  baiyueguang: 'baiyueguang',
+  'builtin-zhushazhi': 'zhushazhi',
+  zhushazhi: 'zhushazhi',
+  'builtin-anime-01': 'anime',
+  anime: 'anime',
+  'builtin-realistic-01': 'realistic',
+  realistic: 'realistic',
+};
 
 export const BUILTIN_ASSET_METAS: CharacterAssetMeta[] = [
+  {
+    id: 'builtin-christmas-cape',
+    name: '墨绿圣诞斗篷',
+    subtitle: 'Realistic · 120 帧无缝循环',
+    style: 'realistic',
+    sourceType: 'builtin',
+    favorite: true,
+    note: '内置预设：圣诞特辑墨绿斗篷造型，120 帧 360° 均匀旋转。',
+    frontImageUrl: './presets/christmas-cape/front.jpg',
+    thumbnailUrl: './presets/christmas-cape/front.jpg',
+    frameCount: 120,
+    width: 540,
+    height: 960,
+    loopStart: 0,
+    loopEnd: 143,
+    totalFrames: 144,
+    tailStatic: false,
+    closureGap: 1.819355859822697,
+    closureQuality: 'good',
+    hasVideo: false,
+    createdAt: 1766504000000,
+    updatedAt: 1766504000000,
+  },
+  {
+    id: 'builtin-christmas-qipao',
+    name: '国风旗袍斗篷',
+    subtitle: 'Realistic · 120 帧无缝循环',
+    style: 'realistic',
+    sourceType: 'builtin',
+    favorite: false,
+    note: '内置预设：新中式国风旗袍斗篷造型，120 帧 360° 均匀旋转。',
+    frontImageUrl: './presets/christmas-qipao/front.jpg',
+    thumbnailUrl: './presets/christmas-qipao/front.jpg',
+    frameCount: 120,
+    width: 540,
+    height: 960,
+    loopStart: 0,
+    loopEnd: 143,
+    totalFrames: 144,
+    tailStatic: false,
+    closureGap: 2.765400418672297,
+    closureQuality: 'good',
+    hasVideo: false,
+    createdAt: 1766503000000,
+    updatedAt: 1766503000000,
+  },
+  {
+    id: 'builtin-baiyueguang',
+    name: '白月光',
+    subtitle: 'Realistic · 120 帧无缝循环',
+    style: 'realistic',
+    sourceType: 'builtin',
+    favorite: false,
+    note: '内置预设：清纯白色长裙全身造型，120 帧 360° 均匀旋转。',
+    frontImageUrl: './presets/baiyueguang/front.jpg',
+    thumbnailUrl: './presets/baiyueguang/front.jpg',
+    frameCount: 120,
+    width: 540,
+    height: 960,
+    loopStart: 0,
+    loopEnd: 143,
+    totalFrames: 144,
+    tailStatic: false,
+    closureGap: 1.7973387649324206,
+    closureQuality: 'good',
+    hasVideo: false,
+    createdAt: 1766502000000,
+    updatedAt: 1766502000000,
+  },
+  {
+    id: 'builtin-zhushazhi',
+    name: '朱砂痣',
+    subtitle: 'Realistic · 120 帧无缝循环',
+    style: 'realistic',
+    sourceType: 'builtin',
+    favorite: false,
+    note: '内置预设：酒红色丝绒长裙复古造型，120 帧 360° 均匀旋转。',
+    frontImageUrl: './presets/zhushazhi/front.jpg',
+    thumbnailUrl: './presets/zhushazhi/front.jpg',
+    frameCount: 120,
+    width: 540,
+    height: 960,
+    loopStart: 0,
+    loopEnd: 143,
+    totalFrames: 144,
+    tailStatic: false,
+    closureGap: 3.103035826947954,
+    closureQuality: 'good',
+    hasVideo: false,
+    createdAt: 1766501000000,
+    updatedAt: 1766501000000,
+  },
   {
     id: 'builtin-anime-01',
     name: '银发动漫少女',
     subtitle: 'Anime · 120 帧无缝循环',
     style: 'anime',
     sourceType: 'builtin',
-    favorite: true,
+    favorite: false,
     note: '内置示例：纯白影棚全身立绘 → 首尾帧锁定 360° 旋转视频，自动裁掉结尾静止帧。',
     frontImageUrl: './presets/anime/front.jpg',
     thumbnailUrl: './presets/anime/front.jpg',
@@ -165,13 +272,16 @@ export const BUILTIN_ASSET_METAS: CharacterAssetMeta[] = [
   },
 ];
 
+export const BUILTIN_ASSET_IDS = new Set(BUILTIN_ASSET_METAS.map((m) => m.id));
+
+export function isBuiltinAssetId(id: string): boolean {
+  return BUILTIN_ASSET_IDS.has(id);
+}
+
 const cachedManifests = new Map<string, CharacterAsset>();
 
 export async function loadBuiltinPreset(idOrSlug: string): Promise<CharacterAsset> {
-  const slug =
-    idOrSlug === 'builtin-realistic-01' || idOrSlug === 'realistic'
-      ? 'realistic'
-      : 'anime';
+  const slug = BUILTIN_ID_TO_SLUG[idOrSlug] || 'christmas-cape';
   const cached = cachedManifests.get(slug);
   if (cached) return cached;
 

@@ -96,7 +96,7 @@ npm install
 npm run dev
 ```
 
-Open the local URL printed by Vite (default `http://localhost:5173`). You can immediately explore the two built-in 360° samples and 12 preset portraits without configuring any API key.
+Open the local URL printed by Vite (default `http://localhost:5173`). You can immediately explore the 6 built-in 360° character presets and 12 preset portraits without configuring any API key.
 
 ### Scripts
 

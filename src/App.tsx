@@ -9,6 +9,7 @@ import type {
 } from './types/asset';
 import {
   BUILTIN_ASSET_METAS,
+  DEFAULT_BUILTIN_ASSET_ID,
   isBuiltinAssetId,
   loadBuiltinPreset,
 } from './lib/builtinPresets';
@@ -129,14 +130,14 @@ export default function App() {
           loaded = await loadAssetFromVault(savedId);
         }
         if (!loaded) {
-          loaded = await loadBuiltinPreset(savedId || 'builtin-anime-01');
+          loaded = await loadBuiltinPreset(savedId || DEFAULT_BUILTIN_ASSET_ID);
         }
         if (!cancelled) {
           setActiveAsset(loaded);
           setActiveAssetId(loaded.id);
         }
       } catch {
-        const fallback = await loadBuiltinPreset('builtin-anime-01');
+        const fallback = await loadBuiltinPreset(DEFAULT_BUILTIN_ASSET_ID);
         if (!cancelled) setActiveAsset(fallback);
       } finally {
         if (!cancelled) setIsLoadingAsset(false);
@@ -255,7 +256,7 @@ export default function App() {
             return;
           }
         }
-        const fallback = await loadBuiltinPreset('builtin-anime-01');
+        const fallback = await loadBuiltinPreset(DEFAULT_BUILTIN_ASSET_ID);
         setActiveAsset(fallback);
         setActiveAssetId(fallback.id);
       }
