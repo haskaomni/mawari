@@ -550,20 +550,28 @@ export default function App() {
 
           {/* Center Web3D Stage */}
           <main className="flex-1 min-w-0 min-h-0 flex flex-col relative">
-            {isLoadingAsset || !activeAsset ? (
+            {!activeAsset ? (
               <div className="flex-1 flex flex-col items-center justify-center gap-3 bg-[#F3F0E8]">
                 <Loader2 className="w-7 h-7 animate-spin text-[#1A7F74]" />
                 <span className="text-xs font-bold text-[#1E2B4F]">{t('app.loadingAsset')}</span>
               </div>
             ) : (
-              <Stage3DViewport
-                ref={stageRef}
-                asset={activeAsset}
-                settings={settings}
-                onSettingsChange={handleSettingsChange}
-                onTelemetry={handleTelemetry}
-                onToast={showToast}
-              />
+              <>
+                <Stage3DViewport
+                  ref={stageRef}
+                  asset={activeAsset}
+                  settings={settings}
+                  onSettingsChange={handleSettingsChange}
+                  onTelemetry={handleTelemetry}
+                  onToast={showToast}
+                />
+                {isLoadingAsset && (
+                  <div className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-2.5 bg-[#F3F0E8]/60 backdrop-blur-[1px] pointer-events-none">
+                    <Loader2 className="w-6 h-6 animate-spin text-[#1A7F74]" />
+                    <span className="text-xs font-bold text-[#1E2B4F]">{t('app.loadingAsset')}</span>
+                  </div>
+                )}
+              </>
             )}
 
             {/* Mobile Drawer Trigger Pills (left side so top-right shot/fullscreen stays clear) */}

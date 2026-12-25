@@ -10,7 +10,7 @@ import {
   Video,
 } from 'lucide-react';
 import type { CharacterAsset, StageSettings } from '../types/asset';
-import { cutoutCanvasFrame } from '../lib/localMatting';
+import { cutoutCanvasFrameSafe } from '../lib/localMatting';
 import {
   STAGE_PIVOT_FROM_FEET,
   type StageShotId,
@@ -47,6 +47,19 @@ function normAngle(deg: number): number {
   return a;
 }
 
+function releaseCanvas(canvas: HTMLCanvasElement | null | undefined) {
+  if (!canvas) return;
+  canvas.width = 0;
+  canvas.height = 0;
+}
+
+function isMobileTouchDevice(): boolean {
+  if (typeof window === 'undefined') return false;
+  const coarse = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+  const mobileUa = /iP(ad|hone|od)|Android/i.test(navigator.userAgent || '');
+  return coarse || mobileUa;
+}
+
 export interface Stage3DViewportHandle {
   jumpToAngle: (deg: number) => void;
   setAngleImmediate: (deg: number) => void;
@@ -70,9 +83,11 @@ export const Stage3DViewport = React.forwardRef<Stage3DViewportHandle, Stage3DVi
     const displayName = getLocalizedPresetName(asset.id, asset.name, locale);
 
     const imagesRef = useRef<Array<HTMLImageElement | null>>([]);
+    const fallbackImageRef = useRef<HTMLImageElement | null>(null);
     const cutoutCacheRef = useRef<Map<string, HTMLCanvasElement>>(new Map());
     const blendCanvasRef = useRef<HTMLCanvasElement | null>(null);
     const activeAssetIdRef = useRef<string>(asset.id);
+    const isMobileRef = useRef<boolean>(isMobileTouchDevice());
     const [loadedCount, setLoadedCount] = useState(0);
     const [hasInteracted, setHasInteracted] = useState(false);
     const [activePreset, setActivePreset] = useState(0);
@@ -152,26 +167,66 @@ export const Stage3DViewport = React.forwardRef<Stage3DViewportHandle, Stage3DVi
 
     const isDarkTheme = settings.theme === 'obsidian' || settings.theme === 'cyber';
 
-    // Load 120 frames for the current asset
+    const clearCutoutCache = useCallback(() => {
+      for (const c of cutoutCacheRef.current.values()) {
+        releaseCanvas(c);
+      }
+      cutoutCacheRef.current.clear();
+    }, []);
+
+    // Load 120 frames for the current asset (frame 0 + front cover prioritized & decoded for iOS Safari)
     useEffect(() => {
       activeAssetIdRef.current = asset.id;
-      cutoutCacheRef.current.clear();
+      angleRef.current = 0;
+      velRef.current = 0;
+      tweenTargetRef.current = null;
+      setActivePreset(0);
+      clearCutoutCache();
+      fallbackImageRef.current = null;
       setLoadedCount(0);
 
       let cancelled = false;
       const imgs: Array<HTMLImageElement | null> = new Array(asset.frames.length).fill(null);
       imagesRef.current = imgs;
       let count = 0;
+      let restTimer = 0;
 
-      asset.frames.forEach((src, idx) => {
+      // Immediately load & decode front cover as instant fallback while frame 0 downloads
+      if (asset.frontImageUrl) {
+        const fb = new Image();
+        fb.crossOrigin = 'anonymous';
+        (fb as HTMLImageElement & { fetchPriority?: string }).fetchPriority = 'high';
+        fb.onload = async () => {
+          try {
+            await fb.decode?.();
+          } catch {
+            // ignore decode warning
+          }
+          if (!cancelled && fb.naturalWidth > 0) {
+            fallbackImageRef.current = fb;
+          }
+        };
+        fb.src = asset.frontImageUrl;
+      }
+
+      const loadSingleFrame = (idx: number, priority = false) => {
+        const src = asset.frames[idx];
+        if (!src) return;
         const img = new Image();
         img.crossOrigin = 'anonymous';
-        img.onload = () => {
-          if (cancelled) return;
+        if (priority) {
+          (img as HTMLImageElement & { fetchPriority?: string }).fetchPriority = 'high';
+        }
+        img.onload = async () => {
+          try {
+            await img.decode?.();
+          } catch {
+            // ignore decode warning; safe cutout checks visible pixels
+          }
+          if (cancelled || img.naturalWidth <= 0) return;
           imgs[idx] = img;
-          img.decode?.().catch(() => {});
           count++;
-          if (count === asset.frames.length || count % 8 === 0 || idx === 0) {
+          if (idx === 0 || count === asset.frames.length || count % 8 === 0) {
             setLoadedCount(count);
           }
         };
@@ -181,19 +236,40 @@ export const Stage3DViewport = React.forwardRef<Stage3DViewportHandle, Stage3DVi
           if (count === asset.frames.length) setLoadedCount(count);
         };
         img.src = src;
-      });
+      };
+
+      if (asset.frames.length > 0) {
+        loadSingleFrame(0, true);
+        restTimer = window.setTimeout(() => {
+          if (cancelled) return;
+          for (let i = 1; i < asset.frames.length; i++) {
+            loadSingleFrame(i, false);
+          }
+        }, 30);
+      }
 
       return () => {
         cancelled = true;
+        if (restTimer) window.clearTimeout(restTimer);
+        clearCutoutCache();
       };
-    }, [asset.id, asset.frames]);
+    }, [asset.id, asset.frames, asset.frontImageUrl, clearCutoutCache]);
 
     // Clear cutout cache when tolerance changes
     useEffect(() => {
-      cutoutCacheRef.current.clear();
-    }, [settings.cutoutTolerance]);
+      clearCutoutCache();
+    }, [settings.cutoutTolerance, clearCutoutCache]);
 
-    // Progressively pre-warm cutout cache in idle time so auto-rotation never stutters on first loop
+    // Release all offscreen GPU canvases on unmount
+    useEffect(() => {
+      return () => {
+        clearCutoutCache();
+        releaseCanvas(blendCanvasRef.current);
+        blendCanvasRef.current = null;
+      };
+    }, [clearCutoutCache]);
+
+    // Progressively pre-warm cutout cache in idle time (sliding window on mobile to stay within iOS canvas memory)
     useEffect(() => {
       if (!settings.cutoutEnabled || asset.frames.length === 0) return;
       let cancelled = false;
@@ -203,6 +279,7 @@ export const Stage3DViewport = React.forwardRef<Stage3DViewportHandle, Stage3DVi
       const n = asset.frames.length;
       const tolerance = settings.cutoutTolerance;
       const assetId = asset.id;
+      const mobile = isMobileRef.current;
 
       const scheduleNext = (delay = 16) => {
         if (cancelled) return;
@@ -228,8 +305,17 @@ export const Stage3DViewport = React.forwardRef<Stage3DViewportHandle, Stage3DVi
         let allLoaded = true;
         let foundIdx = -1;
 
-        for (let offset = 0; offset < n; offset++) {
-          const idx = (startIdx + offset) % n;
+        const maxScan = mobile ? Math.min(n, 11) : n;
+        for (let step = 0; step < maxScan; step++) {
+          // Symmetric outward order around current frame: 0, +1, -1, +2, -2, ...
+          const offset = mobile
+            ? step === 0
+              ? 0
+              : step % 2 === 1
+              ? Math.ceil(step / 2)
+              : -Math.ceil(step / 2)
+            : step;
+          const idx = (startIdx + offset + n) % n;
           const img = imagesRef.current[idx];
           if (!img || !img.naturalWidth) {
             allLoaded = false;
@@ -246,11 +332,17 @@ export const Stage3DViewport = React.forwardRef<Stage3DViewportHandle, Stage3DVi
           const img = imagesRef.current[foundIdx];
           if (img && img.naturalWidth) {
             const key = `${assetId}:${foundIdx}:${tolerance}`;
-            try {
-              const cut = cutoutCanvasFrame(img, tolerance, true);
+            const cut = cutoutCanvasFrameSafe(img, tolerance, true);
+            if (cut) {
+              const maxCache = mobile ? 20 : Math.max(240, n + 16);
+              if (cutoutCacheRef.current.size >= maxCache) {
+                const firstKey = cutoutCacheRef.current.keys().next().value;
+                if (firstKey) {
+                  releaseCanvas(cutoutCacheRef.current.get(firstKey));
+                  cutoutCacheRef.current.delete(firstKey);
+                }
+              }
               cutoutCacheRef.current.set(key, cut);
-            } catch {
-              // ignore individual frame failure
             }
           }
           scheduleNext(0);
@@ -275,28 +367,40 @@ export const Stage3DViewport = React.forwardRef<Stage3DViewportHandle, Stage3DVi
 
     const getDrawableFrame = useCallback(
       (idx: number): HTMLImageElement | HTMLCanvasElement | null => {
-        const img = imagesRef.current[idx];
-        if (!img || !img.naturalWidth) return null;
+        let resolvedKey = `${activeAssetIdRef.current}:${idx}`;
+        let img = imagesRef.current[idx];
+        if (!img || !img.naturalWidth) {
+          const frame0 = imagesRef.current[0];
+          if (frame0 && frame0.naturalWidth) {
+            img = frame0;
+            resolvedKey = `${activeAssetIdRef.current}:0`;
+          } else if (fallbackImageRef.current && fallbackImageRef.current.naturalWidth) {
+            img = fallbackImageRef.current;
+            resolvedKey = `${activeAssetIdRef.current}:fallback`;
+          } else {
+            return null;
+          }
+        }
         const s = settingsRef.current;
         if (!s.cutoutEnabled) return img;
 
-        const key = `${activeAssetIdRef.current}:${idx}:${s.cutoutTolerance}`;
+        const key = `${resolvedKey}:${s.cutoutTolerance}`;
         const cached = cutoutCacheRef.current.get(key);
         if (cached) return cached;
 
-        try {
-          const cut = cutoutCanvasFrame(img, s.cutoutTolerance, true);
-          // Bound cache generously so a full 120-frame loop never evicts warm frames
-          const maxCache = Math.max(240, imagesRef.current.length + 16);
-          if (cutoutCacheRef.current.size > maxCache) {
-            const firstKey = cutoutCacheRef.current.keys().next().value;
-            if (firstKey) cutoutCacheRef.current.delete(firstKey);
+        const cut = cutoutCanvasFrameSafe(img, s.cutoutTolerance, true);
+        if (!cut) return img;
+
+        const maxCache = isMobileRef.current ? 20 : Math.max(240, imagesRef.current.length + 16);
+        if (cutoutCacheRef.current.size >= maxCache) {
+          const firstKey = cutoutCacheRef.current.keys().next().value;
+          if (firstKey) {
+            releaseCanvas(cutoutCacheRef.current.get(firstKey));
+            cutoutCacheRef.current.delete(firstKey);
           }
-          cutoutCacheRef.current.set(key, cut);
-          return cut;
-        } catch {
-          return img;
         }
+        cutoutCacheRef.current.set(key, cut);
+        return cut;
       },
       []
     );
@@ -943,6 +1047,19 @@ export const Stage3DViewport = React.forwardRef<Stage3DViewportHandle, Stage3DVi
       return () => el.removeEventListener('wheel', onWheel);
     }, [onSettingsChange]);
 
+    // Prevent iOS Safari long-press text selection / copy callout / loupe on stage background
+    useEffect(() => {
+      const el = containerRef.current;
+      if (!el) return;
+      const onTouchStart = (e: TouchEvent) => {
+        const target = e.target as HTMLElement | null;
+        if (target?.closest('button, a, input, select, textarea')) return;
+        e.preventDefault();
+      };
+      el.addEventListener('touchstart', onTouchStart, { passive: false });
+      return () => el.removeEventListener('touchstart', onTouchStart);
+    }, []);
+
     const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
       if ((e.target as HTMLElement).closest('button')) return;
       if (e.button !== 0 && e.button !== 1 && e.button !== 2) return;
@@ -1148,9 +1265,15 @@ export const Stage3DViewport = React.forwardRef<Stage3DViewportHandle, Stage3DVi
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
         onContextMenu={(e) => e.preventDefault()}
+        onDragStart={(e) => e.preventDefault()}
         onDoubleClick={(e) => {
           if ((e.target as HTMLElement).closest('button')) return;
           resetCamera();
+        }}
+        style={{
+          WebkitUserSelect: 'none',
+          WebkitTouchCallout: 'none',
+          touchAction: 'none',
         }}
         className={`${
           isFullscreen

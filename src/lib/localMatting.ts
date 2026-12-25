@@ -218,6 +218,73 @@ export function computeBorderFloodFillMask(
 }
 
 /**
+ * 检测 RGBA 像素缓冲区中是否存在可见像素（alpha > 20），
+ * 用于防止 iOS Safari/WebKit 在 WebP 尚未完成解码时返回全透明空白帧。
+ */
+export function hasVisibleRgbaPixels(rgba: Uint8ClampedArray): boolean {
+  for (let i = 3; i < rgba.length; i += 4) {
+    if (rgba[i] > 20) return true;
+  }
+  return false;
+}
+
+/**
+ * 安全版边缘连通去背：在 WebKit 未解码完成、Canvas 分配失败或输出全透明时
+ * 立即释放离屏 Canvas 并返回 null，避免缓存空白帧导致展台白屏。
+ */
+export function cutoutCanvasFrameSafe(
+  img: HTMLImageElement | HTMLCanvasElement,
+  tolerance = 28,
+  feather = true
+): HTMLCanvasElement | null {
+  const w = img instanceof HTMLImageElement ? img.naturalWidth : img.width;
+  const h = img instanceof HTMLImageElement ? img.naturalHeight : img.height;
+  if (w <= 0 || h <= 0) return null;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) {
+    canvas.width = 0;
+    canvas.height = 0;
+    return null;
+  }
+
+  try {
+    ctx.drawImage(img, 0, 0, w, h);
+    const imgData = ctx.getImageData(0, 0, w, h);
+    if (!hasVisibleRgbaPixels(imgData.data)) {
+      canvas.width = 0;
+      canvas.height = 0;
+      return null;
+    }
+    const { alphaMask, removedPixels } = computeBorderFloodFillMask(
+      imgData.data,
+      w,
+      h,
+      tolerance,
+      undefined,
+      feather
+    );
+    if (removedPixels >= w * h) {
+      canvas.width = 0;
+      canvas.height = 0;
+      return null;
+    }
+    for (let i = 0; i < alphaMask.length; i++) {
+      imgData.data[i * 4 + 3] = alphaMask[i];
+    }
+    ctx.putImageData(imgData, 0, 0);
+    return canvas;
+  } catch {
+    canvas.width = 0;
+    canvas.height = 0;
+    return null;
+  }
+}
+
+/**
  * 将单帧图像做边缘连通去背，返回一个透明底离屏 Canvas，用于 Web3D 暗色/透明展台渲染。
  */
 export function cutoutCanvasFrame(

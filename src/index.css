@@ -29,6 +29,26 @@
     background-color: #f4f1ea;
     color: #1e2b4f;
     overscroll-behavior: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  canvas,
+  img {
+    -webkit-user-drag: none;
+  }
+
+  input,
+  textarea,
+  select,
+  pre,
+  code,
+  [contenteditable='true'],
+  .select-text {
+    -webkit-user-select: text;
+    user-select: text;
+    -webkit-touch-callout: default;
   }
 }
 
