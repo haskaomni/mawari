@@ -32,6 +32,10 @@
   <img src="docs/screenshots/stage-mobile.png" alt="Mawari 3D ステージ（モバイル）" width="28%" />
 </p>
 
+<p align="center">
+  🎬 <a href="https://github.com/haskaomni/mawari/blob/main/docs/demo/mawari-demo.mp4"><strong>操作デモ動画を見る（MP4・字幕付き）</strong></a> · <a href="docs/demo/mawari-demo.mp4">docs/demo/mawari-demo.mp4</a>
+</p>
+
 ---
 
 ## 主な機能

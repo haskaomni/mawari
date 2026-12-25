@@ -12,7 +12,7 @@
 [![Vite](https://img.shields.io/badge/Vite-6-646CFF.svg?logo=vite&logoColor=white)](https://vite.dev/)
 [![BYOK](https://img.shields.io/badge/Architecture-Pure%20Frontend%20%2F%20BYOK-E85D2A.svg)](#byok--api-relay-setup)
 
-[Live Demo](https://3d.vibeshell.ai) · [Get Free Relay Quota](https://vibeshell.ai/relay/) · [Report an Issue](https://github.com/haskaomni/mawari/issues)
+[Live Demo](https://3d.vibeshell.ai) · [Get Free Relay Token](https://vibeshell.ai/relay/) · [Report an Issue](https://github.com/haskaomni/mawari/issues)
 
 </div>
 
@@ -30,6 +30,10 @@ There is **no backend server**. API requests go directly from your browser to yo
   <img src="docs/screenshots/creator-desktop.png" alt="Mawari 360° Character Studio" width="66%" />
   &nbsp;
   <img src="docs/screenshots/stage-mobile.png" alt="Mawari 3D Stage (Mobile)" width="28%" />
+</p>
+
+<p align="center">
+  🎬 <a href="https://github.com/haskaomni/mawari/blob/main/docs/demo/mawari-demo.mp4"><strong>Watch Walkthrough Video (MP4, subtitled)</strong></a> · <a href="docs/demo/mawari-demo.mp4">docs/demo/mawari-demo.mp4</a>
 </p>
 
 ---
@@ -115,7 +119,7 @@ npm run preview    # Preview the built dist/ bundle locally
 Mawari uses a **Bring Your Own Key (BYOK)** architecture. Click **API Relay** in the top navigation bar to configure any OpenAI-compatible relay:
 
 1. **Base URL**: e.g. `https://your-relay.example.com/v1` (trailing `/v1` is normalized automatically).
-2. **API Key**: Stored only in your browser's `localStorage` and sent directly to your relay. Need free starter quota? Check [vibeshell.ai/relay](https://vibeshell.ai/relay/).
+2. **API Key**: Stored only in your browser's `localStorage` and sent directly to your relay. Need a free starter token? Check [vibeshell.ai/relay](https://vibeshell.ai/relay/).
 3. **Models**:
    - Default video model preset: `muse/muse-video-2.0` (supports first/last frame lock).
    - Supports 19+ curated video model IDs (Seedance, Veo, Wan, Grok Imagine, Kling, PixVerse, Vidu, Muse) plus one-click **Fetch Models** from your relay.

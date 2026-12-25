@@ -32,6 +32,10 @@
   <img src="docs/screenshots/stage-mobile.png" alt="Mawari 3D 展台（移动端）" width="28%" />
 </p>
 
+<p align="center">
+  🎬 <a href="https://github.com/haskaomni/mawari/blob/main/docs/demo/mawari-demo.mp4"><strong>观看软件使用演示视频（MP4，含中文字幕）</strong></a> · <a href="docs/demo/mawari-demo.mp4">docs/demo/mawari-demo.mp4</a>
+</p>
+
 ---
 
 ## 核心特性
