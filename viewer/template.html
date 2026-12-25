@@ -1,0 +1,1145 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>360° 伪 3D 角色查看器</title>
+<style>
+  :root {
+    --bg: #FAF8F3;
+    --card: #FFFFFF;
+    --navy: #1E2B4F;
+    --navy-btn: #23335A;
+    --navy-btn-hover: #192646;
+    --teal: #1A7F74;
+    --teal-soft: #E5F4F1;
+    --teal-border: #1A7F74;
+    --muted: #767A85;
+    --track: #EAE4D7;
+    --border: #EAE6DC;
+    --shadow-sm: 0 2px 8px rgba(30, 43, 79, 0.05);
+    --shadow-card: 0 8px 28px rgba(30, 43, 79, 0.06);
+  }
+
+  * {
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    background: var(--bg);
+    color: var(--navy);
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+  }
+
+  .app {
+    width: 100%;
+    max-width: 440px;
+    min-height: 100dvh;
+    margin: 0 auto;
+    padding: 12px 14px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  /* Header */
+  .header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 2px 2px 0;
+  }
+
+  .title-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1px;
+    min-width: 0;
+  }
+
+  .title {
+    margin: 0;
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    color: var(--navy);
+    white-space: nowrap;
+  }
+
+  .status-badge {
+    font-size: 12px;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+
+  .header-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  .btn-ghost {
+    appearance: none;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--navy);
+    border-radius: 10px;
+    padding: 5px 10px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    transition: all 0.15s ease;
+    box-shadow: var(--shadow-sm);
+  }
+
+  .btn-ghost:hover {
+    border-color: var(--teal);
+    color: var(--teal);
+  }
+
+  .btn-ghost svg {
+    width: 13px;
+    height: 13px;
+  }
+
+  /* Main layout container */
+  .main-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    flex: 1;
+    min-height: 0;
+  }
+
+  /* Stage */
+  .stage-card {
+    position: relative;
+    background: var(--card);
+    border-radius: 22px;
+    box-shadow: var(--shadow-card);
+    border: 1px solid rgba(234, 230, 220, 0.7);
+    overflow: hidden;
+    flex: 1;
+    min-height: 360px;
+    max-height: 560px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    touch-action: none;
+    user-select: none;
+    cursor: grab;
+  }
+
+  .stage-card:active {
+    cursor: grabbing;
+  }
+
+  #viewerCanvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+
+  .drag-hint {
+    position: absolute;
+    bottom: 10px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(30, 43, 79, 0.06);
+    color: var(--muted);
+    font-size: 11px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    pointer-events: none;
+    transition: opacity 0.4s ease;
+    white-space: nowrap;
+  }
+
+  .drag-hint.hidden {
+    opacity: 0;
+  }
+
+  /* Import progress overlay */
+  .import-overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(255, 255, 255, 0.94);
+    backdrop-filter: blur(6px);
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    padding: 24px;
+    z-index: 10;
+    text-align: center;
+  }
+
+  .import-overlay.active {
+    display: flex;
+  }
+
+  .progress-bar-wrap {
+    width: 200px;
+    height: 7px;
+    background: var(--track);
+    border-radius: 999px;
+    overflow: hidden;
+  }
+
+  .progress-bar-fill {
+    height: 100%;
+    width: 0%;
+    background: var(--teal);
+    border-radius: 999px;
+    transition: width 0.08s linear;
+  }
+
+  .import-text {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--navy);
+  }
+
+  .import-sub {
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+
+  /* Controls Panel */
+  .controls {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  /* Telemetry Row */
+  .telemetry-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .angle-block {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .compass {
+    width: 40px;
+    height: 40px;
+    flex-shrink: 0;
+  }
+
+  .angle-text {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+  }
+
+  .angle-top {
+    display: flex;
+    align-items: baseline;
+    gap: 7px;
+  }
+
+  .angle-value {
+    font-size: 24px;
+    font-weight: 800;
+    line-height: 1.05;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.02em;
+    color: var(--navy);
+  }
+
+  .angle-dir {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--teal);
+    white-space: nowrap;
+  }
+
+  .interp-readout {
+    font-size: 11.5px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .toggle-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  .pill-toggle {
+    appearance: none;
+    border: 1.5px solid var(--border);
+    background: var(--card);
+    color: var(--muted);
+    border-radius: 12px;
+    padding: 8px 13px;
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.16s ease;
+    box-shadow: var(--shadow-sm);
+    white-space: nowrap;
+  }
+
+  .pill-toggle.active {
+    background: var(--teal-soft);
+    border-color: var(--teal-border);
+    color: var(--teal);
+  }
+
+  /* Slider */
+  .slider-wrap {
+    padding: 2px 2px;
+  }
+
+  .angle-slider {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--track);
+    outline: none;
+    cursor: pointer;
+  }
+
+  .angle-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: var(--teal);
+    border: 3px solid #FFFFFF;
+    box-shadow: 0 2px 8px rgba(26, 127, 116, 0.35);
+    cursor: pointer;
+    transition: transform 0.12s ease;
+  }
+
+  .angle-slider::-webkit-slider-thumb:hover {
+    transform: scale(1.08);
+  }
+
+  .angle-slider::-moz-range-thumb {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: var(--teal);
+    border: 3px solid #FFFFFF;
+    box-shadow: 0 2px 8px rgba(26, 127, 116, 0.35);
+    cursor: pointer;
+  }
+
+  /* 8 Angle Presets */
+  .presets-grid {
+    display: grid;
+    grid-template-columns: repeat(8, 1fr);
+    gap: 5px;
+  }
+
+  .preset-btn {
+    appearance: none;
+    border: 1.5px solid transparent;
+    background: var(--card);
+    color: var(--navy);
+    border-radius: 11px;
+    padding: 7px 2px;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    box-shadow: var(--shadow-sm);
+    transition: all 0.15s ease;
+  }
+
+  .preset-btn:hover {
+    border-color: rgba(26, 127, 116, 0.4);
+  }
+
+  .preset-btn.active {
+    background: var(--teal-soft);
+    border-color: var(--teal-border);
+  }
+
+  .preset-deg {
+    font-size: 11px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: var(--navy);
+    line-height: 1.1;
+  }
+
+  .preset-btn.active .preset-deg {
+    color: var(--teal);
+  }
+
+  .preset-label {
+    font-size: 10px;
+    color: var(--muted);
+    line-height: 1.1;
+  }
+
+  .preset-btn.active .preset-label {
+    color: var(--teal);
+    font-weight: 600;
+  }
+
+  /* Playback + Speed Row */
+  .playback-row {
+    display: grid;
+    grid-template-columns: 1.75fr 1fr 1fr 1fr 1fr;
+    gap: 6px;
+  }
+
+  .play-btn {
+    appearance: none;
+    border: none;
+    background: var(--navy-btn);
+    color: #FFFFFF;
+    border-radius: 13px;
+    padding: 11px 10px;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    box-shadow: 0 4px 12px rgba(35, 51, 90, 0.22);
+    transition: background 0.15s ease, transform 0.1s ease;
+    white-space: nowrap;
+  }
+
+  .play-btn:hover {
+    background: var(--navy-btn-hover);
+  }
+
+  .play-btn:active {
+    transform: scale(0.98);
+  }
+
+  .speed-btn {
+    appearance: none;
+    border: 1.5px solid transparent;
+    background: var(--card);
+    color: var(--navy);
+    border-radius: 13px;
+    padding: 11px 4px;
+    font-size: 12.5px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+    box-shadow: var(--shadow-sm);
+    transition: all 0.15s ease;
+    white-space: nowrap;
+  }
+
+  .speed-btn:hover {
+    border-color: rgba(26, 127, 116, 0.4);
+  }
+
+  .speed-btn.active {
+    background: var(--teal-soft);
+    border-color: var(--teal-border);
+    color: var(--teal);
+  }
+
+
+
+  /* Desktop Enhancements (>= 860px) */
+  @media (min-width: 860px) {
+    .title-wrap {
+      flex-direction: row;
+      align-items: baseline;
+      gap: 10px;
+    }
+
+    .app {
+      max-width: 960px;
+      height: 100dvh;
+      padding: 20px 28px 24px;
+      gap: 14px;
+    }
+
+    .title {
+      font-size: 20px;
+    }
+
+    .main-grid {
+      display: grid;
+      grid-template-columns: minmax(340px, 430px) 1fr;
+      gap: 24px;
+      align-items: center;
+      flex: 1;
+      min-height: 0;
+    }
+
+    .stage-card {
+      height: min(680px, calc(100dvh - 100px));
+      max-height: none;
+      width: 100%;
+    }
+
+    .controls {
+      background: rgba(255, 255, 255, 0.65);
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      padding: 22px;
+      gap: 16px;
+      box-shadow: var(--shadow-card);
+    }
+
+    .presets-grid {
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+    }
+
+    .preset-btn {
+      padding: 10px 6px;
+    }
+
+    .preset-deg {
+      font-size: 13px;
+    }
+
+    .preset-label {
+      font-size: 11.5px;
+    }
+
+    .angle-value {
+      font-size: 30px;
+    }
+
+    .desktop-import-card {
+      display: flex;
+    }
+  }
+
+  .desktop-import-card {
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 14px;
+    background: var(--bg);
+    border: 1px dashed #D8D2C5;
+    border-radius: 14px;
+  }
+
+  .desktop-import-info {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .desktop-import-title {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--navy);
+  }
+
+  .desktop-import-desc {
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+
+  .btn-reset {
+    display: none;
+  }
+
+  .btn-reset.visible {
+    display: inline-flex;
+  }
+
+  #videoFileInput {
+    display: none;
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="header">
+    <div class="title-wrap">
+      <h1 class="title">360° 伪 3D 角色查看器</h1>
+      <span class="status-badge" id="statusBadge">120 帧 已就绪</span>
+    </div>
+    <div class="header-actions">
+      <button type="button" class="btn-ghost btn-reset" id="resetBtn" title="恢复内置示例角色">恢复默认</button>
+      <button type="button" class="btn-ghost" id="importBtn" title="导入本地 360° 旋转视频">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+          <polyline points="17 8 12 3 7 8"/>
+          <line x1="12" y1="3" x2="12" y2="15"/>
+        </svg>
+        导入我的旋转视频
+      </button>
+      <input type="file" id="videoFileInput" accept="video/mp4,video/webm,video/quicktime,video/*">
+    </div>
+  </header>
+
+  <main class="main-grid">
+    <section class="stage-card" id="stageCard" aria-label="360度角色旋转画布">
+      <canvas id="viewerCanvas"></canvas>
+      <div class="drag-hint" id="dragHint">← 左右拖动或滑动旋转 360° →</div>
+      <div class="import-overlay" id="importOverlay">
+        <div class="import-text" id="importText">正在从视频提取 120 帧...</div>
+        <div class="progress-bar-wrap">
+          <div class="progress-bar-fill" id="importBar"></div>
+        </div>
+        <div class="import-sub" id="importSub">本地浏览器离线处理，不会上传任何文件</div>
+      </div>
+    </section>
+
+    <section class="controls" aria-label="旋转控制面板">
+      <div class="telemetry-row">
+        <div class="angle-block">
+          <svg class="compass" viewBox="0 0 44 44" aria-hidden="true">
+            <circle cx="22" cy="22" r="19" fill="#FFFFFF" stroke="#E5E0D5" stroke-width="1.5"/>
+            <line x1="22" y1="4.5" x2="22" y2="7.5" stroke="#C5BFAE" stroke-width="1.5" stroke-linecap="round"/>
+            <line x1="22" y1="36.5" x2="22" y2="39.5" stroke="#C5BFAE" stroke-width="1.5" stroke-linecap="round"/>
+            <line x1="4.5" y1="22" x2="7.5" y2="22" stroke="#C5BFAE" stroke-width="1.5" stroke-linecap="round"/>
+            <line x1="36.5" y1="22" x2="39.5" y2="22" stroke="#C5BFAE" stroke-width="1.5" stroke-linecap="round"/>
+            <g id="compassNeedle" transform="rotate(0 22 22)">
+              <path d="M22 9 L27.5 23.5 A6 6 0 1 1 16.5 23.5 Z" fill="#1A7F74"/>
+              <circle cx="22" cy="22" r="2.2" fill="#FFFFFF"/>
+            </g>
+          </svg>
+          <div class="angle-text">
+            <div class="angle-top">
+              <span class="angle-value" id="angleValue">0.0°</span>
+              <span class="angle-dir" id="angleDir">正面</span>
+            </div>
+            <div class="interp-readout" id="interpReadout">帧 0 → 1 · 混合 0%</div>
+          </div>
+        </div>
+
+        <div class="toggle-group">
+          <button type="button" class="pill-toggle active" id="interpToggle" aria-pressed="true">补间 ON</button>
+        </div>
+      </div>
+
+      <div class="slider-wrap">
+        <input type="range" class="angle-slider" id="angleSlider" min="0" max="360" step="0.1" value="0" aria-label="旋转角度">
+      </div>
+
+      <div class="presets-grid" id="presetsGrid">
+        <button type="button" class="preset-btn active" data-deg="0"><span class="preset-deg">0°</span><span class="preset-label">正面</span></button>
+        <button type="button" class="preset-btn" data-deg="45"><span class="preset-deg">45°</span><span class="preset-label">左前</span></button>
+        <button type="button" class="preset-btn" data-deg="90"><span class="preset-deg">90°</span><span class="preset-label">左侧</span></button>
+        <button type="button" class="preset-btn" data-deg="135"><span class="preset-deg">135°</span><span class="preset-label">左后</span></button>
+        <button type="button" class="preset-btn" data-deg="180"><span class="preset-deg">180°</span><span class="preset-label">背面</span></button>
+        <button type="button" class="preset-btn" data-deg="225"><span class="preset-deg">225°</span><span class="preset-label">右后</span></button>
+        <button type="button" class="preset-btn" data-deg="270"><span class="preset-deg">270°</span><span class="preset-label">右侧</span></button>
+        <button type="button" class="preset-btn" data-deg="315"><span class="preset-deg">315°</span><span class="preset-label">右前</span></button>
+      </div>
+
+      <div class="playback-row">
+        <button type="button" class="play-btn" id="playBtn">
+          <span id="playIcon">❚❚</span>
+          <span id="playLabel">暂停</span>
+        </button>
+        <button type="button" class="speed-btn" data-speed="0.25">0.25×</button>
+        <button type="button" class="speed-btn" data-speed="0.5">0.5×</button>
+        <button type="button" class="speed-btn active" data-speed="1">1×</button>
+        <button type="button" class="speed-btn" data-speed="2">2×</button>
+      </div>
+
+      <div class="desktop-import-card">
+        <div class="desktop-import-info">
+          <span class="desktop-import-title">自定义 360° 角色视频</span>
+          <span class="desktop-import-desc">支持本地 MP4 / WebM，自动抽取 120 帧即时旋转</span>
+        </div>
+        <button type="button" class="btn-ghost" id="importBtnDesktop">选择视频</button>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+(() => {
+  const EMBEDDED_FRAMES = __FRAMES_JSON__;
+
+  const BASE_DEG_PER_SEC = 360 / 14; // ~14s per full rotation at 1x
+  const DIR_LABELS = [
+    [0, "正面"],
+    [45, "左前方"],
+    [90, "左侧面"],
+    [135, "左后方"],
+    [180, "背面"],
+    [225, "右后方"],
+    [270, "右侧面"],
+    [315, "右前方"]
+  ];
+
+  // State
+  let defaultImages = [];
+  let activeImages = [];
+  let frameCount = EMBEDDED_FRAMES.length;
+  let angle = 0; // [0, 360)
+  let autoRotate = true;
+  let speed = 1;
+  let interpEnabled = true;
+
+  // Pointer drag & inertia state
+  let isDragging = false;
+  let activePointerId = null;
+  let lastX = 0;
+  let lastMoveTime = 0;
+  let angularVelocity = 0; // deg/sec
+  let hasInteracted = false;
+
+  // Smooth jump tween state
+  let tweenTarget = null;
+
+  // DOM
+  const stageCard = document.getElementById("stageCard");
+  const canvas = document.getElementById("viewerCanvas");
+  const ctx = canvas.getContext("2d", { alpha: false });
+  const dragHint = document.getElementById("dragHint");
+  const statusBadge = document.getElementById("statusBadge");
+  const compassNeedle = document.getElementById("compassNeedle");
+  const angleValue = document.getElementById("angleValue");
+  const angleDir = document.getElementById("angleDir");
+  const interpReadout = document.getElementById("interpReadout");
+  const interpToggle = document.getElementById("interpToggle");
+  const angleSlider = document.getElementById("angleSlider");
+  const presetBtns = Array.from(document.querySelectorAll(".preset-btn"));
+  const playBtn = document.getElementById("playBtn");
+  const playIcon = document.getElementById("playIcon");
+  const playLabel = document.getElementById("playLabel");
+  const speedBtns = Array.from(document.querySelectorAll(".speed-btn"));
+  const importBtn = document.getElementById("importBtn");
+  const importBtnDesktop = document.getElementById("importBtnDesktop");
+  const resetBtn = document.getElementById("resetBtn");
+  const videoFileInput = document.getElementById("videoFileInput");
+  const importOverlay = document.getElementById("importOverlay");
+  const importText = document.getElementById("importText");
+  const importBar = document.getElementById("importBar");
+  const importSub = document.getElementById("importSub");
+
+  function normAngle(deg) {
+    let a = deg % 360;
+    if (a < 0) a += 360;
+    return a;
+  }
+
+  function getDirLabel(deg) {
+    const idx = Math.round(normAngle(deg) / 45) % 8;
+    return DIR_LABELS[idx][1];
+  }
+
+  function getNearestPresetDeg(deg) {
+    return (Math.round(normAngle(deg) / 45) % 8) * 45;
+  }
+
+  function resizeCanvas() {
+    const rect = stageCard.getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    const w = Math.max(1, Math.round(rect.width * dpr));
+    const h = Math.max(1, Math.round(rect.height * dpr));
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+    renderFrame();
+  }
+
+  function drawCoverOrContain(img, alpha) {
+    if (!img || !img.naturalWidth) return;
+    const cw = canvas.width;
+    const ch = canvas.height;
+    const iw = img.naturalWidth;
+    const ih = img.naturalHeight;
+    const scale = Math.min(cw / iw, ch / ih);
+    const dw = iw * scale;
+    const dh = ih * scale;
+    const dx = (cw - dw) * 0.5;
+    const dy = (ch - dh) * 0.5;
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(img, dx, dy, dw, dh);
+  }
+
+  let lastUiAngle = -1;
+  let lastUiInterp = null;
+
+  function renderFrame() {
+    const cw = canvas.width;
+    const ch = canvas.height;
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fillRect(0, 0, cw, ch);
+
+    const n = activeImages.length;
+    if (n === 0) return;
+
+    const a = normAngle(angle);
+    const exactFrame = (a / 360) * n;
+    const idxA = Math.floor(exactFrame) % n;
+    const idxB = (idxA + 1) % n;
+    const frac = exactFrame - Math.floor(exactFrame);
+
+    const imgA = activeImages[idxA];
+    const imgB = activeImages[idxB];
+
+    if (interpEnabled && frac > 0.004 && imgA && imgB) {
+      drawCoverOrContain(imgA, 1);
+      drawCoverOrContain(imgB, frac);
+    } else if (imgA) {
+      drawCoverOrContain(imgA, 1);
+    }
+    ctx.globalAlpha = 1;
+
+    // Update UI telemetry
+    const rounded = Math.round(a * 10) / 10;
+    if (rounded !== lastUiAngle || interpEnabled !== lastUiInterp) {
+      lastUiAngle = rounded;
+      lastUiInterp = interpEnabled;
+      angleValue.textContent = a.toFixed(1) + "°";
+      angleDir.textContent = getDirLabel(a);
+      compassNeedle.setAttribute("transform", "rotate(" + a.toFixed(1) + " 22 22)");
+      if (!isSliderDragging) {
+        angleSlider.value = a.toFixed(1);
+      }
+
+      if (interpEnabled) {
+        const pct = Math.round(frac * 100);
+        interpReadout.textContent = "帧 " + idxA + " → " + idxB + " · 混合 " + pct + "%";
+      } else {
+        interpReadout.textContent = "帧 " + idxA + " · 原始帧（补间关闭）";
+      }
+
+      const nearest = getNearestPresetDeg(a);
+      for (const btn of presetBtns) {
+        btn.classList.toggle("active", Number(btn.dataset.deg) === nearest);
+      }
+    }
+  }
+
+  function setAutoRotate(val) {
+    autoRotate = val;
+    playIcon.textContent = autoRotate ? "❚❚" : "▶";
+    playLabel.textContent = autoRotate ? "暂停" : "自动旋转";
+  }
+
+  function hideHint() {
+    if (!hasInteracted) {
+      hasInteracted = true;
+      dragHint.classList.add("hidden");
+    }
+  }
+
+  // Pointer drag with inertia
+  stageCard.addEventListener("pointerdown", (e) => {
+    if (importOverlay.classList.contains("active")) return;
+    isDragging = true;
+    activePointerId = e.pointerId;
+    lastX = e.clientX;
+    lastMoveTime = performance.now();
+    angularVelocity = 0;
+    tweenTarget = null;
+    setAutoRotate(false);
+    hideHint();
+    stageCard.setPointerCapture(e.pointerId);
+  });
+
+  stageCard.addEventListener("pointermove", (e) => {
+    if (!isDragging || e.pointerId !== activePointerId) return;
+    const now = performance.now();
+    const dx = e.clientX - lastX;
+    const dt = Math.max(1, now - lastMoveTime) / 1000;
+    lastX = e.clientX;
+    lastMoveTime = now;
+
+    const stageW = Math.max(220, stageCard.clientWidth);
+    const deltaDeg = -(dx / stageW) * 320;
+    angle = normAngle(angle + deltaDeg);
+    angularVelocity = deltaDeg / dt;
+    renderFrame();
+  });
+
+  function endDrag(e) {
+    if (!isDragging || (e && e.pointerId !== activePointerId)) return;
+    isDragging = false;
+    activePointerId = null;
+    // Clamp max inertia velocity
+    angularVelocity = Math.max(-420, Math.min(420, angularVelocity));
+  }
+
+  stageCard.addEventListener("pointerup", endDrag);
+  stageCard.addEventListener("pointercancel", endDrag);
+
+  // Mouse wheel horizontal/vertical subtle spin
+  stageCard.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    tweenTarget = null;
+    angularVelocity = 0;
+    setAutoRotate(false);
+    hideHint();
+    const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    angle = normAngle(angle + delta * 0.12);
+    renderFrame();
+  }, { passive: false });
+
+  // Keyboard support
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowLeft") {
+      setAutoRotate(false);
+      tweenTarget = null;
+      angle = normAngle(angle - 3);
+      renderFrame();
+    } else if (e.key === "ArrowRight") {
+      setAutoRotate(false);
+      tweenTarget = null;
+      angle = normAngle(angle + 3);
+      renderFrame();
+    } else if (e.key === " ") {
+      if (document.activeElement === document.body) {
+        e.preventDefault();
+        setAutoRotate(!autoRotate);
+      }
+    }
+  });
+
+  // Slider
+  let isSliderDragging = false;
+  angleSlider.addEventListener("pointerdown", () => {
+    isSliderDragging = true;
+    tweenTarget = null;
+    angularVelocity = 0;
+    setAutoRotate(false);
+    hideHint();
+  });
+  window.addEventListener("pointerup", () => { isSliderDragging = false; });
+  angleSlider.addEventListener("input", () => {
+    tweenTarget = null;
+    angularVelocity = 0;
+    setAutoRotate(false);
+    angle = normAngle(parseFloat(angleSlider.value) || 0);
+    renderFrame();
+  });
+
+  // 8 Angle Preset Jump Buttons (shortest-arc smooth tween)
+  presetBtns.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const target = Number(btn.dataset.deg);
+      setAutoRotate(false);
+      angularVelocity = 0;
+      tweenTarget = target;
+      hideHint();
+    });
+  });
+
+  // Play / Pause
+  playBtn.addEventListener("click", () => {
+    tweenTarget = null;
+    angularVelocity = 0;
+    setAutoRotate(!autoRotate);
+  });
+
+  // Speed selector
+  speedBtns.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      speed = parseFloat(btn.dataset.speed) || 1;
+      speedBtns.forEach((b) => b.classList.toggle("active", b === btn));
+    });
+  });
+
+  // Interpolation toggle
+  interpToggle.addEventListener("click", () => {
+    interpEnabled = !interpEnabled;
+    interpToggle.classList.toggle("active", interpEnabled);
+    interpToggle.setAttribute("aria-pressed", String(interpEnabled));
+    interpToggle.textContent = interpEnabled ? "补间 ON" : "补间 OFF";
+    lastUiInterp = null;
+    renderFrame();
+  });
+
+  // Local custom video import (extracts 120 frames in-browser via <video> + <canvas>)
+  function triggerImport() {
+    videoFileInput.value = "";
+    videoFileInput.click();
+  }
+  importBtn.addEventListener("click", triggerImport);
+  if (importBtnDesktop) importBtnDesktop.addEventListener("click", triggerImport);
+
+  resetBtn.addEventListener("click", () => {
+    activeImages = defaultImages;
+    frameCount = activeImages.length;
+    angle = 0;
+    tweenTarget = null;
+    angularVelocity = 0;
+    statusBadge.textContent = frameCount + " 帧 已就绪";
+    resetBtn.classList.remove("visible");
+    lastUiAngle = -1;
+    renderFrame();
+  });
+
+  videoFileInput.addEventListener("change", async (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+
+    const TARGET_FRAMES = 120;
+    const prevAuto = autoRotate;
+    setAutoRotate(false);
+    importOverlay.classList.add("active");
+    importText.textContent = "正在解析视频元数据...";
+    importBar.style.width = "0%";
+    importSub.textContent = file.name;
+
+    const url = URL.createObjectURL(file);
+    const video = document.createElement("video");
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = "auto";
+    video.src = url;
+
+    try {
+      await new Promise((resolve, reject) => {
+        video.onloadedmetadata = () => resolve();
+        video.onerror = () => reject(new Error("无法读取该视频文件，请尝试标准 MP4 或 WebM 格式"));
+      });
+
+      const duration = video.duration;
+      if (!duration || !isFinite(duration) || duration <= 0.1) {
+        throw new Error("视频时长无效");
+      }
+
+      const maxW = 540;
+      const scale = Math.min(1, maxW / (video.videoWidth || maxW));
+      const outW = Math.max(64, Math.round((video.videoWidth || 540) * scale));
+      const outH = Math.max(64, Math.round((video.videoHeight || 960) * scale));
+
+      const off = document.createElement("canvas");
+      off.width = outW;
+      off.height = outH;
+      const octx = off.getContext("2d");
+
+      const extracted = [];
+      for (let i = 0; i < TARGET_FRAMES; i++) {
+        const t = (i / TARGET_FRAMES) * Math.max(0.01, duration - 0.02);
+        await new Promise((resolve) => {
+          const onSeeked = () => {
+            video.removeEventListener("seeked", onSeeked);
+            resolve();
+          };
+          video.addEventListener("seeked", onSeeked);
+          video.currentTime = t;
+        });
+
+        octx.drawImage(video, 0, 0, outW, outH);
+        const dataUrl = off.toDataURL("image/webp", 0.8);
+        const img = new Image();
+        await new Promise((resolve) => {
+          img.onload = resolve;
+          img.onerror = resolve;
+          img.src = dataUrl;
+        });
+        extracted.push(img);
+
+        const pct = Math.round(((i + 1) / TARGET_FRAMES) * 100);
+        importBar.style.width = pct + "%";
+        importText.textContent = "正在提取帧 " + (i + 1) + " / " + TARGET_FRAMES + " (" + pct + "%)";
+      }
+
+      activeImages = extracted;
+      frameCount = extracted.length;
+      angle = 0;
+      lastUiAngle = -1;
+      statusBadge.textContent = frameCount + " 帧 · 自定义视频";
+      resetBtn.classList.add("visible");
+      renderFrame();
+      setAutoRotate(prevAuto);
+    } catch (err) {
+      alert("导入失败：" + (err && err.message ? err.message : String(err)));
+      setAutoRotate(prevAuto);
+    } finally {
+      URL.revokeObjectURL(url);
+      importOverlay.classList.remove("active");
+    }
+  });
+
+  // Main animation loop
+  let lastTick = performance.now();
+  function tick(now) {
+    const dt = Math.min(0.05, Math.max(0, (now - lastTick) / 1000));
+    lastTick = now;
+
+    if (!isDragging) {
+      if (tweenTarget !== null) {
+        let diff = tweenTarget - angle;
+        if (diff > 180) diff -= 360;
+        if (diff < -180) diff += 360;
+        if (Math.abs(diff) < 0.15) {
+          angle = normAngle(tweenTarget);
+          tweenTarget = null;
+        } else {
+          angle = normAngle(angle + diff * Math.min(1, dt * 12));
+        }
+        renderFrame();
+      } else if (Math.abs(angularVelocity) > 0.6) {
+        angle = normAngle(angle + angularVelocity * dt);
+        angularVelocity *= Math.pow(0.06, dt); // smooth friction damping
+        renderFrame();
+      } else if (autoRotate) {
+        angle = normAngle(angle + BASE_DEG_PER_SEC * speed * dt);
+        renderFrame();
+      }
+    }
+    requestAnimationFrame(tick);
+  }
+
+  // Preload embedded frames
+  let loadedCount = 0;
+  statusBadge.textContent = "加载中 0/" + EMBEDDED_FRAMES.length;
+  defaultImages = EMBEDDED_FRAMES.map((src, idx) => {
+    const img = new Image();
+    img.onload = () => {
+      loadedCount++;
+      if (loadedCount === EMBEDDED_FRAMES.length) {
+        statusBadge.textContent = EMBEDDED_FRAMES.length + " 帧 已加载";
+        lastUiAngle = -1;
+        renderFrame();
+      } else if (idx === 0) {
+        renderFrame();
+      }
+    };
+    img.src = src;
+    return img;
+  });
+  activeImages = defaultImages;
+
+  window.addEventListener("resize", resizeCanvas);
+  resizeCanvas();
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

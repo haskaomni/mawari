@@ -1,0 +1,45 @@
+{
+  "name": "mawari",
+  "version": "1.0.0",
+  "description": "Mawari (回り) — Pure-frontend open-source 360° 3D character creation studio and Web3D collectible showcase.",
+  "homepage": "https://3d.vibeshell.ai",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/haskaomni/mawari.git"
+  },
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview --host 0.0.0.0 --port 4173",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "keywords": [
+    "pseudo-3d",
+    "turntable",
+    "360-viewer",
+    "web3d",
+    "character-vault",
+    "byok",
+    "open-source",
+    "pure-frontend"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "jszip": "^3.10.1",
+    "lucide-react": "^0.511.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.7",
+    "@types/react": "^19.1.2",
+    "@types/react-dom": "^19.1.2",
+    "@vitejs/plugin-react": "^4.5.0",
+    "tailwindcss": "^4.1.7",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5",
+    "vitest": "^3.1.4"
+  }
+}

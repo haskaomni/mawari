@@ -1,0 +1,11 @@
+# Python 依赖（建议 Python 3.9 及以上）
+# 安装：pip install -r scripts/requirements.txt
+Pillow==13.0.0
+numpy==2.5.5
+
+# 系统依赖（需单独安装，命令行可调用 ffmpeg 与 ffprobe）：
+#   macOS:          brew install ffmpeg
+#   Ubuntu/Debian:  sudo apt install ffmpeg
+#   Windows:        winget install ffmpeg
+#
+# 可选：scripts/test_viewer.py 需要 google-chrome（或 chromium），仅用于自动化截图/交互测试。

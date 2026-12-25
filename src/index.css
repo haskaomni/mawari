@@ -1,0 +1,202 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    color-scheme: light;
+    --bg-shell: #f4f1ea;
+    --bg-card: #faf8f4;
+    --border-line: #e5e0d6;
+    --navy-ink: #1e2b4f;
+    --teal-accent: #1a7f74;
+    --teal-soft: #e5f4f1;
+    --warm-accent: #e85d2a;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
+  }
+
+  * {
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    height: 100dvh;
+    margin: 0;
+    padding: 0;
+    background-color: #f4f1ea;
+    color: #1e2b4f;
+    overscroll-behavior: none;
+  }
+}
+
+/* Stage Themes */
+.stage-bg-paper {
+  background-color: #f3f0e8;
+  background-image:
+    radial-gradient(circle at 50% 42%, rgba(255, 255, 255, 0.9) 0%, rgba(243, 240, 232, 0.28) 62%, rgba(223, 217, 204, 0.62) 100%),
+    radial-gradient(rgba(30, 43, 79, 0.12) 1px, transparent 1px);
+  background-size: 100% 100%, 24px 24px;
+}
+
+.stage-bg-white {
+  background-color: #ffffff;
+  background-image: radial-gradient(circle at 50% 78%, rgba(30, 43, 79, 0.045) 0%, rgba(255, 255, 255, 0) 64%);
+}
+
+.stage-bg-obsidian {
+  background-color: #111622;
+  background-image:
+    radial-gradient(circle at 50% 24%, rgba(56, 189, 248, 0.14) 0%, rgba(17, 22, 34, 0) 56%),
+    radial-gradient(circle at 50% 82%, rgba(26, 127, 116, 0.26) 0%, rgba(17, 22, 34, 0) 50%),
+    radial-gradient(rgba(255, 255, 255, 0.07) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 26px 26px;
+}
+
+.stage-bg-cyber {
+  background-color: #0e1326;
+  background-image:
+    radial-gradient(circle at 22% 18%, rgba(124, 58, 237, 0.28) 0%, transparent 45%),
+    radial-gradient(circle at 78% 22%, rgba(20, 184, 166, 0.25) 0%, transparent 48%),
+    radial-gradient(circle at 50% 88%, rgba(56, 189, 248, 0.22) 0%, transparent 52%),
+    linear-gradient(rgba(148, 163, 184, 0.06) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(148, 163, 184, 0.06) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 100% 100%, 36px 36px, 36px 36px;
+}
+
+.stage-bg-transparent {
+  background-color: #f0eee8;
+  background-image:
+    linear-gradient(45deg, #e0dcd2 25%, transparent 25%),
+    linear-gradient(-45deg, #e0dcd2 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #e0dcd2 75%),
+    linear-gradient(-45deg, transparent 75%, #e0dcd2 75%);
+  background-size: 20px 20px;
+  background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+}
+
+/* Precision Atelier Hardware Slider */
+input[type='range'].studio-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: #e2dcd0;
+  outline: none;
+  cursor: pointer;
+}
+
+input[type='range'].studio-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #1a7f74;
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 1px 5px rgba(26, 127, 116, 0.38);
+  transition: transform 0.12s ease;
+}
+
+input[type='range'].studio-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.12);
+}
+
+input[type='range'].studio-slider::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #1a7f74;
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 1px 5px rgba(26, 127, 116, 0.38);
+  cursor: pointer;
+}
+
+input[type='range'].studio-slider-warm::-webkit-slider-thumb {
+  background: #e85d2a;
+  box-shadow: 0 1px 5px rgba(232, 93, 42, 0.35);
+}
+
+input[type='range'].studio-slider-warm::-moz-range-thumb {
+  background: #e85d2a;
+  box-shadow: 0 1px 5px rgba(232, 93, 42, 0.35);
+}
+
+/* Scrollbar styling */
+.studio-scroll::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+.studio-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.studio-scroll::-webkit-scrollbar-thumb {
+  background: rgba(30, 43, 79, 0.16);
+  border-radius: 999px;
+}
+
+.studio-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(26, 127, 116, 0.4);
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.font-mono-num {
+  font-family: ui-monospace, 'JetBrains Mono', SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.pt-safe {
+  padding-top: max(0.5rem, env(safe-area-inset-top));
+}
+
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+@media (pointer: coarse) {
+  input[type='range'].studio-slider::-webkit-slider-thumb {
+    width: 22px;
+    height: 22px;
+  }
+  input[type='range'].studio-slider::-moz-range-thumb {
+    width: 22px;
+    height: 22px;
+  }
+}
+
+.checker-mini {
+  background-color: #f7f5ef;
+  background-image:
+    linear-gradient(45deg, #e5e0d4 25%, transparent 25%),
+    linear-gradient(-45deg, #e5e0d4 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #e5e0d4 75%),
+    linear-gradient(-45deg, transparent 75%, #e5e0d4 75%);
+  background-size: 12px 12px;
+  background-position: 0 0, 0 6px, 6px -6px, -6px 0;
+}
+
+/* 3D Coverflow perspective helpers */
+.coverflow-perspective {
+  perspective: 1400px;
+}
+
+.coverflow-card {
+  transform-style: preserve-3d;
+  transition:
+    transform 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.35s ease,
+    box-shadow 0.35s ease,
+    filter 0.35s ease;
+}
