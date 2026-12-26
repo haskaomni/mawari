@@ -55,6 +55,8 @@ export const ja: Messages = {
   'nav.tasksRunning': '{count} 件処理中',
   'nav.create': 'キャラ作成',
   'nav.language': '言語',
+  'nav.githubStar': 'Star',
+  'nav.githubStarTitle': 'GitHub で Mawari に Star を付ける',
 
   // Stage Themes
   'theme.paper': '和紙',

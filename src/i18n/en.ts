@@ -55,6 +55,8 @@ export const en: Messages = {
   'nav.tasksRunning': '{count} running',
   'nav.create': 'Create',
   'nav.language': 'Language',
+  'nav.githubStar': 'Star',
+  'nav.githubStarTitle': 'Star Mawari on GitHub',
 
   // Stage Themes
   'theme.paper': 'Paper',

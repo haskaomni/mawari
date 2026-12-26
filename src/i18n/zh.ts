@@ -53,6 +53,8 @@ export const zh = {
   'nav.tasksRunning': '{count} 进行中',
   'nav.create': '创作角色',
   'nav.language': '语言',
+  'nav.githubStar': 'Star',
+  'nav.githubStarTitle': '在 GitHub 上给 Mawari 点个 Star',
 
   // Stage Themes
   'theme.paper': '暖画纸',
