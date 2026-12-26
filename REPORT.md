@@ -1,5 +1,7 @@
 # Mawari 视频后处理性能优化实施报告（iOS Safari 优先）
 
+> 部署：Cloudflare Pages 项目 `mawari-git` 已接入 GitHub（`haskaomni/mawari`，生产分支 `main`），push 即自动构建（`npm run build`，产物 `dist/`）。
+
 本报告对应 `TASKS_v2.md` 的全部 P0 必选项改造与验证结果，覆盖「分析运动 → 抽帧 → 编码 → 入库」后处理主链路。本次改动严格限定在 `src/` 目录下，未新增运行时依赖，未改动公开 API 签名与现有 33 项测试语义。
 
 ---
