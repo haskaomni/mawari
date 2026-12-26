@@ -24,7 +24,10 @@ import {
 } from '../lib/stageCamera';
 import {
   type CanvasRecorderHandle,
+  RECORD_VIDEO_HEIGHT,
+  RECORD_VIDEO_WIDTH,
   downloadCanvasSnapshot,
+  drawStageBackdrop,
   startCanvasSpinRecording,
 } from '../utils/stageRecorder';
 import { type MessageKey, getLocalizedPresetName, useI18n } from '../i18n';
@@ -97,6 +100,7 @@ export const Stage3DViewport = React.forwardRef<Stage3DViewportHandle, Stage3DVi
     const lastDrawnFrameRef = useRef<HTMLImageElement | HTMLCanvasElement | null>(null);
     const lastDrawnAssetIdRef = useRef<string>('');
     const blendCanvasRef = useRef<HTMLCanvasElement | null>(null);
+    const recordCanvasRef = useRef<HTMLCanvasElement | null>(null);
     const activeAssetIdRef = useRef<string>(asset.id);
     const isMobileRef = useRef<boolean>(isMobileTouchDevice());
     const needsRenderRef = useRef<boolean>(true);
@@ -301,6 +305,8 @@ export const Stage3DViewport = React.forwardRef<Stage3DViewportHandle, Stage3DVi
         clearCutoutCache();
         releaseCanvas(blendCanvasRef.current);
         blendCanvasRef.current = null;
+        releaseCanvas(recordCanvasRef.current);
+        recordCanvasRef.current = null;
       };
     }, [clearCutoutCache]);
 
@@ -661,15 +667,14 @@ export const Stage3DViewport = React.forwardRef<Stage3DViewportHandle, Stage3DVi
       ctx.restore();
     };
 
-    const renderScene = useCallback(
-      (nowSec: number) => {
-        const canvas = canvasRef.current;
-        if (!canvas) return;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return;
-
-        const cw = canvas.width;
-        const ch = canvas.height;
+    const drawStageToContext = useCallback(
+      (
+        ctx: CanvasRenderingContext2D,
+        cw: number,
+        ch: number,
+        nowSec: number,
+        opts?: { includeBackdrop?: boolean; forVideo?: boolean; pushTelemetry?: boolean }
+      ) => {
         const s = settingsRef.current;
         const dark = s.theme === 'obsidian' || s.theme === 'cyber';
         const cyber = s.theme === 'cyber';
@@ -701,14 +706,11 @@ export const Stage3DViewport = React.forwardRef<Stage3DViewportHandle, Stage3DVi
           frac > 0.02 &&
           frac < 0.98;
 
-        const sig = `${activeAssetIdRef.current}|${nearestIdx}|${useInterp ? smoothFrac.toFixed(2) : '-'}|${clamped.zoom.toFixed(3)}|${clamped.panX.toFixed(4)}|${clamped.panY.toFixed(4)}|${s.theme}|${s.pedestalEnabled}|${s.cutoutEnabled}|${s.cutoutTolerance}|${s.acrylicCaseEnabled}|${cw}|${ch}|${invertSpinRef.current}`;
-        if (!dark && !needsRenderRef.current && sig === lastRenderSigRef.current) {
-          return;
-        }
-        needsRenderRef.current = false;
-        lastRenderSigRef.current = sig;
-
         ctx.clearRect(0, 0, cw, ch);
+
+        if (opts?.includeBackdrop) {
+          drawStageBackdrop(ctx, cw, ch, s.theme, Boolean(opts?.forVideo));
+        }
 
         // Ambient floating showcase motes on dark themes
         if (dark) {
@@ -839,25 +841,85 @@ export const Stage3DViewport = React.forwardRef<Stage3DViewportHandle, Stage3DVi
         }
 
         // Throttled telemetry push to React inspector rail (<= ~11Hz during motion, 0Hz when idle)
-        const nowMs = nowSec * 1000;
-        const activeFrameIdx = isBlending ? idxA : nearestIdx;
-        const last = lastTelemetryRef.current;
-        if (
-          onTelemetry &&
-          nowMs - last.t >= 90 &&
-          (Math.abs(a - last.a) > 0.15 || activeFrameIdx !== last.f)
-        ) {
-          lastTelemetryRef.current = { a, f: activeFrameIdx, t: nowMs };
-          if (isBlending) {
-            onTelemetry(a, idxA, idxB, smoothFrac);
-          } else {
-            onTelemetry(a, nearestIdx, nearestIdx, 0);
+        if (opts?.pushTelemetry) {
+          const nowMs = nowSec * 1000;
+          const activeFrameIdx = isBlending ? idxA : nearestIdx;
+          const last = lastTelemetryRef.current;
+          if (
+            onTelemetry &&
+            nowMs - last.t >= 90 &&
+            (Math.abs(a - last.a) > 0.15 || activeFrameIdx !== last.f)
+          ) {
+            lastTelemetryRef.current = { a, f: activeFrameIdx, t: nowMs };
+            if (isBlending) {
+              onTelemetry(a, idxA, idxB, smoothFrac);
+            } else {
+              onTelemetry(a, nearestIdx, nearestIdx, 0);
+            }
+            const nearest = (Math.round(a / 45) % 8) * 45;
+            setActivePreset((prev) => (prev === nearest ? prev : nearest));
           }
-          const nearest = (Math.round(a / 45) % 8) * 45;
-          setActivePreset((prev) => (prev === nearest ? prev : nearest));
         }
       },
       [getDrawableFrame, onTelemetry]
+    );
+
+    const renderScene = useCallback(
+      (nowSec: number) => {
+        const canvas = canvasRef.current;
+        if (!canvas) return;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+
+        const cw = canvas.width;
+        const ch = canvas.height;
+        const s = settingsRef.current;
+        const dark = s.theme === 'obsidian' || s.theme === 'cyber';
+        const n = imagesRef.current.length;
+        const a = normAngle(angleRef.current);
+        const sampleAngle = invertSpinRef.current ? normAngle(360 - a) : a;
+        const exact = n > 0 ? (sampleAngle / 360) * n : 0;
+        const idxA = n > 0 ? Math.floor(exact) % n : 0;
+        const idxB = n > 0 ? (idxA + 1) % n : 0;
+        const frac = exact - Math.floor(exact);
+        const smoothFrac = frac * frac * (3 - 2 * frac);
+        const cam = renderCamRef.current;
+        const clamped = clampStageCamera(cam.zoom, cam.panX, cam.panY, s.pedestalEnabled);
+        const isMoving =
+          dragRef.current.active ||
+          pinchRef.current.active ||
+          s.autoRotate ||
+          tweenTargetRef.current !== null ||
+          Math.abs(velRef.current) > 0.5;
+        const isWrapSeam = idxA === n - 1 && idxB === 0;
+        const useInterp =
+          n > 0 && s.interpEnabled && isMoving && !isWrapSeam && frac > 0.02 && frac < 0.98;
+
+        const recCanvas = recordCanvasRef.current;
+        const sig = `${activeAssetIdRef.current}|${idxA}|${useInterp ? smoothFrac.toFixed(2) : '-'}|${clamped.zoom.toFixed(3)}|${clamped.panX.toFixed(4)}|${clamped.panY.toFixed(4)}|${s.theme}|${s.pedestalEnabled}|${s.cutoutEnabled}|${s.cutoutTolerance}|${s.acrylicCaseEnabled}|${cw}|${ch}|${invertSpinRef.current}`;
+        if (!dark && !recCanvas && !needsRenderRef.current && sig === lastRenderSigRef.current) {
+          return;
+        }
+        needsRenderRef.current = false;
+        lastRenderSigRef.current = sig;
+
+        drawStageToContext(ctx, cw, ch, nowSec, {
+          includeBackdrop: false,
+          pushTelemetry: true,
+        });
+
+        if (recCanvas) {
+          const recCtx = recCanvas.getContext('2d');
+          if (recCtx) {
+            drawStageToContext(recCtx, RECORD_VIDEO_WIDTH, RECORD_VIDEO_HEIGHT, nowSec, {
+              includeBackdrop: true,
+              forVideo: true,
+              pushTelemetry: false,
+            });
+          }
+        }
+      },
+      [drawStageToContext]
     );
 
     // ResizeObserver for crisp DPR rendering without clearing/flashing canvas needlessly
@@ -972,11 +1034,24 @@ export const Stage3DViewport = React.forwardRef<Stage3DViewportHandle, Stage3DVi
     );
 
     const handleSnapshot = useCallback(() => {
-      if (canvasRef.current) {
-        downloadCanvasSnapshot(canvasRef.current, asset.name);
-        onToast?.(t('stage.snapshotSaved'));
+      const live = canvasRef.current;
+      if (!live || live.width <= 0 || live.height <= 0) return;
+      const snapCanvas = document.createElement('canvas');
+      snapCanvas.width = live.width;
+      snapCanvas.height = live.height;
+      const snapCtx = snapCanvas.getContext('2d');
+      if (!snapCtx) {
+        releaseCanvas(snapCanvas);
+        return;
       }
-    }, [asset.name, onToast, t]);
+      drawStageToContext(snapCtx, snapCanvas.width, snapCanvas.height, performance.now() / 1000, {
+        includeBackdrop: true,
+        forVideo: false,
+        pushTelemetry: false,
+      });
+      downloadCanvasSnapshot(snapCanvas, asset.name, () => releaseCanvas(snapCanvas));
+      onToast?.(t('stage.snapshotSaved'));
+    }, [asset.name, drawStageToContext, onToast, t]);
 
     useEffect(() => {
       const onFsChange = () => {
@@ -1041,6 +1116,9 @@ export const Stage3DViewport = React.forwardRef<Stage3DViewportHandle, Stage3DVi
         const rec = recorderRef.current;
         recorderRef.current = null;
         const { blob, ext } = await rec.stop();
+        releaseCanvas(recordCanvasRef.current);
+        recordCanvasRef.current = null;
+        onSettingsChange({ autoRotate: false });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
@@ -1050,17 +1128,36 @@ export const Stage3DViewport = React.forwardRef<Stage3DViewportHandle, Stage3DVi
         onToast?.(t('stage.recordSaved', { ext: ext.toUpperCase() }));
         return;
       }
-      if (!canvasRef.current) return;
       try {
-        const rec = startCanvasSpinRecording(canvasRef.current);
+        const recCanvas = document.createElement('canvas');
+        recCanvas.width = RECORD_VIDEO_WIDTH;
+        recCanvas.height = RECORD_VIDEO_HEIGHT;
+        const recCtx = recCanvas.getContext('2d');
+        if (!recCtx) {
+          releaseCanvas(recCanvas);
+          throw new Error(t('stage.recordFailed'));
+        }
+        // Paint first vertical 9:16 composited frame synchronously so frame 0 has full backdrop
+        drawStageToContext(
+          recCtx,
+          RECORD_VIDEO_WIDTH,
+          RECORD_VIDEO_HEIGHT,
+          performance.now() / 1000,
+          { includeBackdrop: true, forVideo: true, pushTelemetry: false }
+        );
+        const rec = startCanvasSpinRecording(recCanvas);
+        recordCanvasRef.current = recCanvas;
         recorderRef.current = rec;
+        needsRenderRef.current = true;
         onSettingsChange({ autoRotate: true });
         setIsRecording(true);
         onToast?.(t('stage.recordStarted'));
       } catch (err: any) {
+        releaseCanvas(recordCanvasRef.current);
+        recordCanvasRef.current = null;
         onToast?.(err?.message || t('stage.recordFailed'));
       }
-    }, [asset.name, isRecording, onSettingsChange, onToast, t]);
+    }, [asset.name, drawStageToContext, isRecording, onSettingsChange, onToast, t]);
 
     useImperativeHandle(
       ref,
