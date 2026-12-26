@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   isTaskActionNeeded,
   isTaskRunning,
@@ -58,5 +58,59 @@ describe('BackgroundTaskQueue', () => {
     taskQueue.cancelAndRemoveTask(t.id);
     expect(taskQueue.getTask(t.id)).toBeUndefined();
     expect(taskQueue.getTasks()).toHaveLength(0);
+  });
+
+  it('withVideoDecoderLock rejects immediately without executing fn when signal is already aborted', async () => {
+    const ac = new AbortController();
+    ac.abort();
+    const fn = vi.fn(async () => 'should-not-run');
+
+    await expect(
+      taskQueue.withVideoDecoderLock('task-pre-aborted', fn, ac.signal)
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(fn).not.toHaveBeenCalled();
+  });
+
+  it('withVideoDecoderLock aborts queued waiter without executing fn while preserving serialization for later waiters', async () => {
+    let releaseTask1!: () => void;
+    const task1Started = new Promise<void>((res) => {
+      void taskQueue.withVideoDecoderLock('task-1', async () => {
+        res();
+        await new Promise<void>((done) => {
+          releaseTask1 = done;
+        });
+        return 't1';
+      });
+    });
+
+    await task1Started;
+
+    // Task 2 queues behind Task 1, then aborts while queued
+    const ac2 = new AbortController();
+    const fn2 = vi.fn(async () => 't2');
+    const p2 = taskQueue.withVideoDecoderLock('task-2', fn2, ac2.signal);
+
+    // Task 3 queues behind Task 2
+    let task3Entered = false;
+    const fn3 = vi.fn(async () => {
+      task3Entered = true;
+      return 't3';
+    });
+    const p3 = taskQueue.withVideoDecoderLock('task-3', fn3);
+
+    // Abort Task 2 while Task 1 is STILL holding the lock
+    ac2.abort();
+    await expect(p2).rejects.toMatchObject({ name: 'AbortError' });
+    expect(fn2).not.toHaveBeenCalled();
+
+    // Task 3 MUST still wait for Task 1 (no concurrent execution!)
+    await new Promise((r) => setTimeout(r, 15));
+    expect(task3Entered).toBe(false);
+
+    // Release Task 1 -> Task 3 now runs cleanly
+    releaseTask1();
+    await expect(p3).resolves.toBe('t3');
+    expect(fn3).toHaveBeenCalledTimes(1);
+    expect(fn2).not.toHaveBeenCalled();
   });
 });

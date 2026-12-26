@@ -14,6 +14,7 @@ import {
 } from '../lib/prompts';
 import { detectLoop, motionResample, orderTurntableFrames } from '../lib/motionAnalyzer';
 import { analyzeVideoMotion, extractResampledFrames } from '../lib/frameExtractor';
+import { createAbortError } from '../lib/videoFramePump';
 import {
   flattenPortraitToPureWhite,
   prepareStudioPortraitFromUpload,
@@ -270,19 +271,56 @@ class BackgroundTaskQueue {
     this.patchTask(taskId, { portraitBlob: blob, portraitUrl: url });
   }
 
-  private async withVideoDecoderLock<T>(
-    taskId: string,
-    fn: () => Promise<T>
-  ): Promise<T> {
-    const prev = this.videoDecoderTail;
-    let release!: () => void;
-    this.videoDecoderTail = new Promise<void>((res) => {
-      release = res;
+  private waitForPrevOrAbort(prev: Promise<void>, signal?: AbortSignal): Promise<void> {
+    if (!signal) return prev.catch(() => {});
+    if (signal.aborted) {
+      return Promise.reject(createAbortError());
+    }
+    return new Promise<void>((resolve, reject) => {
+      let settled = false;
+      const onAbort = () => {
+        if (settled) return;
+        settled = true;
+        reject(createAbortError());
+      };
+      signal.addEventListener('abort', onAbort, { once: true });
+      prev
+        .catch(() => {})
+        .then(() => {
+          if (settled) return;
+          settled = true;
+          signal.removeEventListener('abort', onAbort);
+          if (signal.aborted) {
+            reject(createAbortError());
+          } else {
+            resolve();
+          }
+        });
     });
+  }
+
+  async withVideoDecoderLock<T>(
+    taskId: string,
+    fn: () => Promise<T>,
+    signal?: AbortSignal
+  ): Promise<T> {
+    const effectiveSignal = signal ?? this.controllers.get(taskId)?.signal;
+    if (effectiveSignal?.aborted) {
+      throw createAbortError();
+    }
+
+    const prev = this.videoDecoderTail;
+    let releaseCurrent!: () => void;
+    const currentDone = new Promise<void>((res) => {
+      releaseCurrent = res;
+    });
+    // Chain prev -> currentDone so an aborted waiter never lets later waiters bypass prev
+    this.videoDecoderTail = prev.catch(() => {}).then(() => currentDone);
 
     let waited = false;
     const waitTimer = typeof window !== 'undefined'
       ? window.setTimeout(() => {
+          if (effectiveSignal?.aborted) return;
           waited = true;
           const t = this.tasks.get(taskId);
           if (t && isTaskRunning(t)) {
@@ -291,13 +329,28 @@ class BackgroundTaskQueue {
         }, 60)
       : null;
 
-    await prev.catch(() => {});
+    try {
+      await this.waitForPrevOrAbort(prev, effectiveSignal);
+    } catch (err) {
+      if (waitTimer !== null && typeof window !== 'undefined') {
+        window.clearTimeout(waitTimer);
+      }
+      releaseCurrent();
+      throw err;
+    }
+
     if (waitTimer !== null && typeof window !== 'undefined') {
       window.clearTimeout(waitTimer);
     }
+
+    if (effectiveSignal?.aborted) {
+      releaseCurrent();
+      throw createAbortError();
+    }
+
     if (waited) {
       const t = this.tasks.get(taskId);
-      if (t && !this.controllers.get(taskId)?.signal.aborted) {
+      if (t && !effectiveSignal?.aborted) {
         this.patchTask(taskId, { statusText: '正在本地解码...' });
       }
     }
@@ -305,7 +358,7 @@ class BackgroundTaskQueue {
     try {
       return await fn();
     } finally {
-      release();
+      releaseCurrent();
     }
   }
 
@@ -882,19 +935,22 @@ class BackgroundTaskQueue {
     });
 
     try {
-      const res = await this.withVideoDecoderLock(taskId, () =>
-        analyzeVideoMotion(
-          videoBlob,
-          24,
-          (ratio) => {
-            if (signal.aborted || !this.tasks.has(taskId)) return;
-            this.patchTask(taskId, {
-              progress: Math.round(ratio * 100),
-              statusText: `分析画面 ${Math.round(ratio * 100)}%`,
-            });
-          },
-          signal
-        )
+      const res = await this.withVideoDecoderLock(
+        taskId,
+        () =>
+          analyzeVideoMotion(
+            videoBlob,
+            24,
+            (ratio) => {
+              if (signal.aborted || !this.tasks.has(taskId)) return;
+              this.patchTask(taskId, {
+                progress: Math.round(ratio * 100),
+                statusText: `分析画面 ${Math.round(ratio * 100)}%`,
+              });
+            },
+            signal
+          ),
+        signal
       );
       if (signal.aborted || !this.tasks.has(taskId)) return;
       const detected = detectLoop(res.stats);
@@ -996,25 +1052,28 @@ class BackgroundTaskQueue {
           rawFrameFloats,
           Boolean(snapshotTask.reverseSpin)
         );
-        const extracted = await this.withVideoDecoderLock(taskId, () =>
-          extractResampledFrames(
-            snapshotTask.videoBlob!,
-            snapshotTask.motionStats!.fps,
-            frameFloats,
-            {
-              width: 540,
-              quality: snapshotTask.webpQuality,
-              blend: snapshotTask.blendSubframes,
-            },
-            (ratio) => {
-              if (ctrl.signal.aborted || !this.tasks.has(taskId)) return;
-              this.patchTask(taskId, {
-                progress: Math.round(ratio * 100),
-                statusText: `抽取帧 ${Math.round(ratio * 100)}%`,
-              });
-            },
-            ctrl.signal
-          )
+        const extracted = await this.withVideoDecoderLock(
+          taskId,
+          () =>
+            extractResampledFrames(
+              snapshotTask.videoBlob!,
+              snapshotTask.motionStats!.fps,
+              frameFloats,
+              {
+                width: 540,
+                quality: snapshotTask.webpQuality,
+                blend: snapshotTask.blendSubframes,
+              },
+              (ratio) => {
+                if (ctrl.signal.aborted || !this.tasks.has(taskId)) return;
+                this.patchTask(taskId, {
+                  progress: Math.round(ratio * 100),
+                  statusText: `抽取帧 ${Math.round(ratio * 100)}%`,
+                });
+              },
+              ctrl.signal
+            ),
+          ctrl.signal
         );
         if (ctrl.signal.aborted || !this.tasks.has(taskId)) return;
 

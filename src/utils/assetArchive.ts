@@ -14,6 +14,13 @@ interface ArchiveManifest {
   items?: Array<{ folder: string; meta: Partial<CharacterAssetMeta> }>;
 }
 
+export function getImageExtensionFromMime(mime?: string): 'png' | 'jpg' | 'webp' {
+  const lower = (mime || '').toLowerCase();
+  if (lower.includes('png')) return 'png';
+  if (lower.includes('jpeg') || lower.includes('jpg')) return 'jpg';
+  return 'webp';
+}
+
 async function fetchAsBlob(url: string): Promise<Blob> {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`读取资源失败 (${res.status})`);
@@ -52,13 +59,13 @@ export async function exportAssetBundleZip(asset: CharacterAsset): Promise<void>
   const framesFolder = zip.folder('frames')!;
   for (let i = 0; i < asset.frames.length; i++) {
     const blob = await fetchAsBlob(asset.frames[i]);
-    const ext = blob.type.includes('png') ? 'png' : blob.type.includes('jpeg') ? 'jpg' : 'webp';
+    const ext = getImageExtensionFromMime(blob.type);
     framesFolder.file(`frame_${String(i).padStart(3, '0')}.${ext}`, blob);
   }
 
   if (asset.frontImageUrl) {
     const frontBlob = await fetchAsBlob(asset.frontImageUrl);
-    const ext = frontBlob.type.includes('jpeg') ? 'jpg' : frontBlob.type.includes('png') ? 'png' : 'webp';
+    const ext = getImageExtensionFromMime(frontBlob.type);
     zip.file(`front.${ext}`, frontBlob);
   }
 
@@ -90,11 +97,12 @@ export async function exportVaultBackupZip(): Promise<number> {
     const framesDir = dir.folder('frames')!;
 
     raw.frames.forEach((b, i) => {
-      const ext = b.type.includes('png') ? 'png' : 'webp';
+      const ext = getImageExtensionFromMime(b.type);
       framesDir.file(`frame_${String(i).padStart(3, '0')}.${ext}`, b);
     });
     if (raw.frontBlob) {
-      dir.file('front.webp', raw.frontBlob);
+      const frontExt = getImageExtensionFromMime(raw.frontBlob.type);
+      dir.file(`front.${frontExt}`, raw.frontBlob);
     }
     if (raw.videoBlob) {
       dir.file('turntable.mp4', raw.videoBlob);

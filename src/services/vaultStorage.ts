@@ -7,6 +7,7 @@ import type {
   StylePresetId,
   UploadDraftRecord,
 } from '../types/asset';
+import { startPerfMeasure } from '../lib/perfMetrics';
 
 const DB_NAME = 'spinatelier_vault_v1';
 const DB_VERSION = 2;
@@ -163,6 +164,7 @@ async function createThumbnailDataUrl(
   quality = 0.82
 ): Promise<string> {
   const url = URL.createObjectURL(blob);
+  let canvas: HTMLCanvasElement | null = null;
   try {
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
       const el = new Image();
@@ -173,21 +175,25 @@ async function createThumbnailDataUrl(
     const scale = Math.min(1, maxW / (img.naturalWidth || 1), maxH / (img.naturalHeight || 1));
     const w = Math.max(32, Math.round(img.naturalWidth * scale));
     const h = Math.max(32, Math.round(img.naturalHeight * scale));
-    const c = document.createElement('canvas');
-    c.width = w;
-    c.height = h;
-    const ctx = c.getContext('2d');
+    canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
     if (!ctx) return '';
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(0, 0, w, h);
     ctx.drawImage(img, 0, 0, w, h);
-    const webp = c.toDataURL('image/webp', quality);
+    const webp = canvas.toDataURL('image/webp', quality);
     return webp.startsWith('data:image/webp')
       ? webp
-      : c.toDataURL('image/jpeg', Math.min(0.92, quality + 0.02));
+      : canvas.toDataURL('image/jpeg', Math.min(0.92, quality + 0.02));
   } catch {
     return '';
   } finally {
+    if (canvas) {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
     URL.revokeObjectURL(url);
   }
 }
@@ -232,11 +238,12 @@ export interface SaveVaultAssetInput {
 }
 
 export async function saveAssetToVault(input: SaveVaultAssetInput): Promise<CharacterAsset> {
+  const perfSpan = startPerfMeasure('mawari:vault-save');
   const db = await openDb();
   const id = input.id || `asset-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
   const now = Date.now();
   const frontBlob = input.frontBlob || input.frames[0];
-  const thumbnailUrl = frontBlob ? await createThumbnailDataUrl(frontBlob, 540, 960, 0.88) : '';
+  const thumbnailUrl = frontBlob ? await createThumbnailDataUrl(frontBlob) : '';
 
   const sizeBytes =
     input.frames.reduce((s, b) => s + b.size, 0) +
@@ -280,6 +287,12 @@ export async function saveAssetToVault(input: SaveVaultAssetInput): Promise<Char
   tx.objectStore(STORE_META).put(meta);
   tx.objectStore(STORE_PAYLOAD).put(payload);
   await txDone(tx);
+
+  perfSpan.finish({
+    frames: input.frames.length,
+    format: input.frames[0]?.type || 'unknown',
+    bytes: sizeBytes,
+  });
 
   // Hydrate freshly saved asset with managed Object URLs
   revokeAssetUrls(id);

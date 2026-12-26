@@ -139,6 +139,117 @@ export function computeScrubFrame(
   };
 }
 
+export interface MotionStatsAccumulatorOptions {
+  width?: number;
+  height?: number;
+  /** Known total frames; when provided, samples the exact same <=30 indices as detectHorizontalSpinShift */
+  expectedTotal?: number;
+  /** Fallback stride when expectedTotal is unknown (default: 5) */
+  sampleStride?: number;
+}
+
+export interface MotionStatsAccumulator {
+  pushFrame(gray: Float32Array): void;
+  finalize(fps?: number, duration?: number): MotionStats;
+  reset(): void;
+  getFrameCount(): number;
+  getSampledFrameCount(): number;
+}
+
+/**
+ * 流式运动统计累积器：仅保留第 0 帧、上一帧以及约 30 帧水平旋转方向抽样，
+ * 与 computeMotionStats 保持完全一致的输出字段与统计口径，大幅降低峰值内存。
+ */
+export function createMotionStatsAccumulator(
+  opts: MotionStatsAccumulatorOptions = {}
+): MotionStatsAccumulator {
+  const width = opts.width ?? 90;
+  const height = opts.height ?? 160;
+  const sampleStride = Math.max(1, Math.round(opts.sampleStride ?? 5));
+
+  let sampleIndexSet: Set<number> | null = null;
+  if (opts.expectedTotal !== undefined && opts.expectedTotal > 0) {
+    const n = Math.floor(opts.expectedTotal);
+    const sampleCount = Math.min(30, n);
+    sampleIndexSet = new Set<number>();
+    if (sampleCount === 1) {
+      sampleIndexSet.add(0);
+    } else {
+      for (let k = 0; k < sampleCount; k++) {
+        sampleIndexSet.add(Math.round((k * (n - 1)) / (sampleCount - 1)));
+      }
+    }
+  }
+
+  let frameCount = 0;
+  let firstFrame: Float32Array | null = null;
+  let prevFrame: Float32Array | null = null;
+  let diffPrev: number[] = [];
+  let diffTo0: number[] = [];
+  let sampledFrames: Float32Array[] = [];
+
+  const shouldSample = (idx: number): boolean => {
+    if (sampleIndexSet) return sampleIndexSet.has(idx);
+    return idx % sampleStride === 0;
+  };
+
+  return {
+    pushFrame(gray: Float32Array) {
+      const idx = frameCount;
+      if (idx === 0) {
+        firstFrame = new Float32Array(gray);
+        prevFrame = new Float32Array(gray);
+        diffTo0.push(0);
+        if (shouldSample(0)) {
+          sampledFrames.push(firstFrame);
+        }
+      } else {
+        diffPrev.push(meanAbsDiff(gray, prevFrame!));
+        diffTo0.push(meanAbsDiff(gray, firstFrame!));
+        if (prevFrame!.length === gray.length) {
+          prevFrame!.set(gray);
+        } else {
+          prevFrame = new Float32Array(gray);
+        }
+        if (shouldSample(idx)) {
+          sampledFrames.push(new Float32Array(gray));
+        }
+      }
+      frameCount++;
+    },
+
+    finalize(fps = 24, duration?: number): MotionStats {
+      const n = frameCount;
+      const meanHorizontalShift = detectHorizontalSpinShift(sampledFrames, width, height);
+      return {
+        frameCount: n,
+        diffPrev: [...diffPrev],
+        diffTo0: [...diffTo0],
+        fps,
+        duration: duration ?? (fps > 0 ? n / fps : 0),
+        meanHorizontalShift,
+      };
+    },
+
+    reset() {
+      frameCount = 0;
+      firstFrame = null;
+      prevFrame = null;
+      diffPrev = [];
+      diffTo0 = [];
+      sampledFrames = [];
+    },
+
+    getFrameCount() {
+      return frameCount;
+    },
+
+    getSampledFrameCount() {
+      return sampledFrames.length;
+    },
+  };
+}
+
 export function computeMotionStats(
   grayFrames: Float32Array[],
   fps = 24,

@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import fixtures from './fixtures/sampleMotionFixtures.json';
 import {
+  computeMotionStats,
   computeScrubFrame,
+  createMotionStatsAccumulator,
   detectHorizontalSpinShift,
   detectLoop,
   median,
@@ -105,5 +107,44 @@ describe('motionAnalyzer', () => {
     expect(computeScrubFrame(0, 120, true)).toEqual({ frameIdx: 0, angleDeg: 0 });
     expect(computeScrubFrame(0.125, 120, true)).toEqual({ frameIdx: 15, angleDeg: 315 });
     expect(computeScrubFrame(0.25, 120, true)).toEqual({ frameIdx: 30, angleDeg: 270 });
+  });
+
+  it('streaming motion stats accumulator matches computeMotionStats while retaining <= 30 sampled frames', () => {
+    const w = 90;
+    const h = 160;
+    const total = 144;
+    const allFrames: Float32Array[] = [];
+    const acc = createMotionStatsAccumulator({ width: w, height: h, expectedTotal: total });
+    const scratch = new Float32Array(w * h);
+
+    for (let t = 0; t < total; t++) {
+      scratch.fill(245);
+      const cx = 45 + Math.sin((t / total) * Math.PI * 2) * 18;
+      for (let y = 25; y < 135; y++) {
+        for (let x = Math.round(cx - 10); x <= Math.round(cx + 10); x++) {
+          if (x >= 0 && x < w) {
+            scratch[y * w + x] = 35 + (x - (cx - 10)) * 6;
+          }
+        }
+      }
+      // Push reused scratch buffer into streaming accumulator; keep copy for reference computeMotionStats
+      acc.pushFrame(scratch);
+      allFrames.push(new Float32Array(scratch));
+    }
+
+    expect(acc.getSampledFrameCount()).toBeLessThanOrEqual(30);
+
+    const streamingStats = acc.finalize(24, 6);
+    const batchStats = computeMotionStats(allFrames, 24, 6, w, h);
+
+    expect(streamingStats.frameCount).toBe(batchStats.frameCount);
+    expect(streamingStats.fps).toBe(batchStats.fps);
+    expect(streamingStats.duration).toBe(batchStats.duration);
+    expect(streamingStats.diffPrev).toEqual(batchStats.diffPrev);
+    expect(streamingStats.diffTo0).toEqual(batchStats.diffTo0);
+    expect(streamingStats.meanHorizontalShift).toBeCloseTo(
+      batchStats.meanHorizontalShift ?? 0,
+      6
+    );
   });
 });
