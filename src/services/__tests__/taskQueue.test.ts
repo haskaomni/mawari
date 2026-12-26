@@ -113,4 +113,47 @@ describe('BackgroundTaskQueue', () => {
     expect(fn3).toHaveBeenCalledTimes(1);
     expect(fn2).not.toHaveBeenCalled();
   });
+
+  it('persists unfinished tasks with remoteTaskId across failed/ready_to_extract phases and restores them', () => {
+    const storageMap = new Map<string, string>();
+    const prevSessionStorage = (globalThis as any).sessionStorage;
+    (globalThis as any).sessionStorage = {
+      getItem: (k: string) => storageMap.get(k) ?? null,
+      setItem: (k: string, v: string) => storageMap.set(k, v),
+      removeItem: (k: string) => storageMap.delete(k),
+    };
+
+    try {
+      taskQueue.createBaseTask({
+        id: 'task-persist-1',
+        name: '保存失败测试',
+        phase: 'failed',
+        step: 3,
+        remoteTaskId: 'gen-vid-test-123',
+      });
+
+      const savedRaw = storageMap.get('spinatelier_active_video_tasks_v2');
+      expect(savedRaw).toBeTruthy();
+      const parsed = JSON.parse(savedRaw!);
+      expect(parsed).toHaveLength(1);
+      expect(parsed[0].remoteTaskId).toBe('gen-vid-test-123');
+
+      taskQueue.updateTaskFields('task-persist-1', { phase: 'ready_to_extract' });
+      const savedReady = JSON.parse(storageMap.get('spinatelier_active_video_tasks_v2')!);
+      expect(savedReady).toHaveLength(1);
+      expect(savedReady[0].remoteTaskId).toBe('gen-vid-test-123');
+
+      // Re-seed storage after removing task and verify restoreFromSession recovers it
+      const backup = savedReady;
+      taskQueue.cancelAndRemoveTask('task-persist-1');
+      storageMap.set('spinatelier_active_video_tasks_v2', JSON.stringify(backup));
+      (taskQueue as any).restored = false;
+      taskQueue.restoreFromSession();
+      const restored = taskQueue.getTask('task-persist-1');
+      expect(restored?.remoteTaskId).toBe('gen-vid-test-123');
+      expect(restored?.phase).toBe('failed');
+    } finally {
+      (globalThis as any).sessionStorage = prevSessionStorage;
+    }
+  });
 });

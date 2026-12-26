@@ -143,7 +143,7 @@ class BackgroundTaskQueue {
       if (typeof sessionStorage === 'undefined') return;
       const list: PersistedRemoteVideoTask[] = [];
       for (const t of this.tasks.values()) {
-        if (t.phase === 'generating_video' && t.remoteTaskId) {
+        if (t.remoteTaskId) {
           list.push({
             id: t.id,
             name: t.name,
@@ -929,7 +929,6 @@ class BackgroundTaskQueue {
       motionStats: undefined,
       loopInfo: undefined,
       previewSnapshots: [],
-      remoteTaskId: undefined,
       corsFallbackUrl: undefined,
       error: undefined,
     });

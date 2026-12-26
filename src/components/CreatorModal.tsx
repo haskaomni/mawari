@@ -17,6 +17,7 @@ import {
   Maximize2,
   Minimize2,
   Plus,
+  RefreshCw,
   Scissors,
   Sparkles,
   Upload,
@@ -632,6 +633,20 @@ export const CreatorModal: React.FC<CreatorModalProps> = ({
     taskQueue.startExtractAndSave(activeTask.id);
   };
 
+  const handleDownloadTaskVideo = useCallback(() => {
+    if (!activeTask?.videoBlob) return;
+    const rawName = (activeTask.videoName || `${activeTask.name || 'mawari'}_360.mp4`).trim();
+    const filename = rawName.toLowerCase().endsWith('.mp4') ? rawName : `${rawName}.mp4`;
+    const url = URL.createObjectURL(activeTask.videoBlob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }, [activeTask?.videoBlob, activeTask?.videoName, activeTask?.name]);
+
   const handleCancelActiveTask = () => {
     if (!activeTask) return;
     taskQueue.cancelAndRemoveTask(activeTask.id);
@@ -746,28 +761,68 @@ export const CreatorModal: React.FC<CreatorModalProps> = ({
         {/* Body */}
         <div className="flex-1 overflow-y-auto studio-scroll p-3.5 sm:p-6 pb-safe space-y-4">
           {errorMsg && (
-            <div className="rounded-xl border border-[#DC2626]/30 bg-[#FEE2E2]/70 p-3 flex items-start gap-2 text-xs text-[#991B1B]">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span className="flex-1 leading-relaxed break-words">{errorMsg}</span>
-              <button
-                type="button"
-                onClick={() => {
-                  setDraftError(null);
-                  if (activeTask && activeTask.phase === 'failed') {
-                    taskQueue.updateTaskFields(activeTask.id, {
-                      phase: activeTask.portraitBlob
-                        ? 'portrait_ready'
-                        : activeTask.motionStats
-                        ? 'ready_to_extract'
-                        : 'portrait_ready',
-                      error: undefined,
-                    });
-                  }
-                }}
-                className="text-current opacity-70 hover:opacity-100 cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
+            <div className="rounded-xl border border-[#DC2626]/30 bg-[#FEE2E2]/70 p-3 space-y-2 text-xs text-[#991B1B]">
+              <div className="flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span className="flex-1 leading-relaxed break-words">{errorMsg}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDraftError(null);
+                    if (activeTask && activeTask.phase === 'failed') {
+                      taskQueue.updateTaskFields(activeTask.id, {
+                        phase:
+                          activeTask.step === 3 && activeTask.motionStats
+                            ? 'ready_to_extract'
+                            : activeTask.portraitBlob
+                            ? 'portrait_ready'
+                            : activeTask.motionStats
+                            ? 'ready_to_extract'
+                            : 'portrait_ready',
+                        error: undefined,
+                      });
+                    }
+                  }}
+                  className="text-current opacity-70 hover:opacity-100 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              {activeTask &&
+                (activeTask.videoBlob || (!activeTask.videoBlob && activeTask.remoteTaskId && step === 3)) && (
+                  <div className="flex flex-wrap items-center gap-2 pl-6">
+                    {activeTask.videoBlob && (
+                      <button
+                        type="button"
+                        onClick={handleDownloadTaskVideo}
+                        className="inline-flex items-center gap-1.5 h-7 px-3 rounded-lg bg-[#991B1B] hover:bg-[#7F1D1D] text-white font-bold cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        {t('creator.downloadRawMp4')}
+                      </button>
+                    )}
+                    {activeTask.videoBlob && activeTask.motionStats && (
+                      <button
+                        type="button"
+                        onClick={handleStartExtract}
+                        className="inline-flex items-center gap-1.5 h-7 px-3 rounded-lg border border-[#991B1B]/40 bg-white hover:bg-[#FEF2F2] text-[#991B1B] font-bold cursor-pointer"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        {t('creator.retryExtractBtn')}
+                      </button>
+                    )}
+                    {!activeTask.videoBlob && activeTask.remoteTaskId && step === 3 && (
+                      <button
+                        type="button"
+                        onClick={handleResumeVideo}
+                        className="inline-flex items-center gap-1.5 h-7 px-3 rounded-lg bg-[#1A7F74] hover:bg-[#156960] text-white font-bold cursor-pointer"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        {t('creator.resumePolling')}
+                      </button>
+                    )}
+                  </div>
+                )}
             </div>
           )}
 
@@ -1768,6 +1823,16 @@ export const CreatorModal: React.FC<CreatorModalProps> = ({
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
+                    {activeTask.videoBlob && (
+                      <button
+                        type="button"
+                        onClick={handleDownloadTaskVideo}
+                        className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg border border-[#DCD6C9] bg-[#FAF8F4] hover:bg-[#EFECE4] text-xs font-bold text-[#4C4843] cursor-pointer whitespace-nowrap"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        {t('creator.downloadRawMp4')}
+                      </button>
+                    )}
                     <input
                       type="text"
                       value={activeTask.name}

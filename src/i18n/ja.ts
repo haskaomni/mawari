@@ -341,6 +341,8 @@ export const ja: Messages = {
   'creator.extractBtn': '保存して 3D ステージへ',
   'creator.extractingBtn': '抽出＆保存中...',
   'creator.reuploadVideo': '動画を選び直す',
+  'creator.downloadRawMp4': '元の MP4 を保存',
+  'creator.retryExtractBtn': '保存を再試行',
   'creator.lightboxSave': '画像を保存',
   'creator.lightboxClose': '閉じる (Esc)',
   'creator.errImageType': 'JPG / PNG / WebP 形式の画像を選択してください。',

@@ -339,6 +339,8 @@ export const zh = {
   'creator.extractBtn': '确认入库并开始 3D 把玩',
   'creator.extractingBtn': '后台抽取入库中...',
   'creator.reuploadVideo': '重新上传视频',
+  'creator.downloadRawMp4': '下载原始 MP4',
+  'creator.retryExtractBtn': '重试入库',
   'creator.lightboxSave': '保存图片',
   'creator.lightboxClose': '关闭 (Esc)',
   'creator.errImageType': '请选择 JPG、PNG 或 WebP 格式的图片。',

@@ -68,13 +68,39 @@ function isIdbAvailable(): boolean {
   return typeof indexedDB !== 'undefined';
 }
 
+function isClosingDbError(err: unknown): boolean {
+  if (!err) return false;
+  const name = typeof (err as { name?: unknown }).name === 'string' ? (err as { name: string }).name : '';
+  if (name === 'InvalidStateError') return true;
+  const msg =
+    typeof (err as { message?: unknown }).message === 'string'
+      ? (err as { message: string }).message
+      : String(err);
+  return /database connection is closing|connection is closing|connection.*closed/i.test(msg);
+}
+
+function resetDbPromise(staleDb?: IDBDatabase): void {
+  dbPromise = null;
+  if (staleDb) {
+    try {
+      staleDb.close();
+    } catch {
+      // ignore close errors on stale handle
+    }
+  }
+}
+
+export function resetVaultDbConnectionForTest(): void {
+  dbPromise = null;
+}
+
 function openDb(): Promise<IDBDatabase> {
   if (!isIdbAvailable()) {
     return Promise.reject(new Error('当前浏览器不支持 IndexedDB 本地存储'));
   }
   if (dbPromise) return dbPromise;
 
-  dbPromise = new Promise<IDBDatabase>((resolve, reject) => {
+  const promise = new Promise<IDBDatabase>((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
     req.onupgradeneeded = () => {
       const db = req.result;
@@ -94,13 +120,43 @@ function openDb(): Promise<IDBDatabase> {
         g.createIndex('createdAt', 'createdAt', { unique: false });
       }
     };
-    req.onsuccess = () => resolve(req.result);
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onclose = () => {
+        if (dbPromise === promise) dbPromise = null;
+      };
+      db.onabort = () => {
+        if (dbPromise === promise) dbPromise = null;
+      };
+      db.onversionchange = () => {
+        if (dbPromise === promise) dbPromise = null;
+        try {
+          db.close();
+        } catch {
+          // ignore
+        }
+      };
+      resolve(db);
+    };
     req.onerror = () => {
-      dbPromise = null;
+      if (dbPromise === promise) dbPromise = null;
       reject(req.error || new Error('打开本地藏馆数据库失败'));
     };
   });
-  return dbPromise;
+  dbPromise = promise;
+  return promise;
+}
+
+async function withDb<T>(operation: (db: IDBDatabase) => Promise<T>): Promise<T> {
+  const db = await openDb();
+  try {
+    return await operation(db);
+  } catch (err) {
+    if (!isClosingDbError(err)) throw err;
+    resetDbPromise(db);
+    const freshDb = await openDb();
+    return operation(freshDb);
+  }
 }
 
 function reqPromise<T>(req: IDBRequest<T>): Promise<T> {
@@ -142,11 +198,12 @@ export async function loadVaultCoverUrl(id: string): Promise<string | null> {
   if (cached) return cached;
   if (!isIdbAvailable()) return null;
   try {
-    const db = await openDb();
-    const tx = db.transaction(STORE_PAYLOAD, 'readonly');
-    const payload = await reqPromise<StoredAssetPayload | undefined>(
-      tx.objectStore(STORE_PAYLOAD).get(id)
-    );
+    const payload = await withDb(async (db) => {
+      const tx = db.transaction(STORE_PAYLOAD, 'readonly');
+      return reqPromise<StoredAssetPayload | undefined>(
+        tx.objectStore(STORE_PAYLOAD).get(id)
+      );
+    });
     const blob = payload?.frontBlob || payload?.frames?.[0];
     if (!blob) return null;
     const url = URL.createObjectURL(blob);
@@ -239,7 +296,6 @@ export interface SaveVaultAssetInput {
 
 export async function saveAssetToVault(input: SaveVaultAssetInput): Promise<CharacterAsset> {
   const perfSpan = startPerfMeasure('mawari:vault-save');
-  const db = await openDb();
   const id = input.id || `asset-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
   const now = Date.now();
   const frontBlob = input.frontBlob || input.frames[0];
@@ -283,10 +339,12 @@ export async function saveAssetToVault(input: SaveVaultAssetInput): Promise<Char
     videoBlob: input.videoBlob,
   };
 
-  const tx = db.transaction([STORE_META, STORE_PAYLOAD], 'readwrite');
-  tx.objectStore(STORE_META).put(meta);
-  tx.objectStore(STORE_PAYLOAD).put(payload);
-  await txDone(tx);
+  await withDb(async (db) => {
+    const tx = db.transaction([STORE_META, STORE_PAYLOAD], 'readwrite');
+    tx.objectStore(STORE_META).put(meta);
+    tx.objectStore(STORE_PAYLOAD).put(payload);
+    await txDone(tx);
+  });
 
   perfSpan.finish({
     frames: input.frames.length,
@@ -333,9 +391,10 @@ export async function saveAssetToVault(input: SaveVaultAssetInput): Promise<Char
 export async function listAssetsMeta(): Promise<CharacterAssetMeta[]> {
   if (!isIdbAvailable()) return [];
   try {
-    const db = await openDb();
-    const tx = db.transaction(STORE_META, 'readonly');
-    const all = await reqPromise<CharacterAssetMeta[]>(tx.objectStore(STORE_META).getAll());
+    const all = await withDb(async (db) => {
+      const tx = db.transaction(STORE_META, 'readonly');
+      return reqPromise<CharacterAssetMeta[]>(tx.objectStore(STORE_META).getAll());
+    });
     return all.sort((a, b) => (b.updatedAt || b.createdAt) - (a.updatedAt || a.createdAt));
   } catch {
     return [];
@@ -345,13 +404,14 @@ export async function listAssetsMeta(): Promise<CharacterAssetMeta[]> {
 export async function loadAssetFromVault(id: string): Promise<CharacterAsset | null> {
   if (!isIdbAvailable()) return null;
   try {
-    const db = await openDb();
     const cached = assetUrlPool.get(id);
     if (cached && cached.frames.length > 0) {
-      const tx = db.transaction(STORE_META, 'readonly');
-      const meta = await reqPromise<CharacterAssetMeta | undefined>(
-        tx.objectStore(STORE_META).get(id)
-      );
+      const meta = await withDb(async (db) => {
+        const tx = db.transaction(STORE_META, 'readonly');
+        return reqPromise<CharacterAssetMeta | undefined>(
+          tx.objectStore(STORE_META).get(id)
+        );
+      });
       if (!meta) return null;
       return {
         ...meta,
@@ -361,11 +421,13 @@ export async function loadAssetFromVault(id: string): Promise<CharacterAsset | n
       };
     }
 
-    const tx = db.transaction([STORE_META, STORE_PAYLOAD], 'readonly');
-    const [meta, payload] = await Promise.all([
-      reqPromise<CharacterAssetMeta | undefined>(tx.objectStore(STORE_META).get(id)),
-      reqPromise<StoredAssetPayload | undefined>(tx.objectStore(STORE_PAYLOAD).get(id)),
-    ]);
+    const [meta, payload] = await withDb(async (db) => {
+      const tx = db.transaction([STORE_META, STORE_PAYLOAD], 'readonly');
+      return Promise.all([
+        reqPromise<CharacterAssetMeta | undefined>(tx.objectStore(STORE_META).get(id)),
+        reqPromise<StoredAssetPayload | undefined>(tx.objectStore(STORE_PAYLOAD).get(id)),
+      ]);
+    });
     if (!meta || !payload || !payload.frames?.length) return null;
 
     revokeAssetUrls(id);
@@ -410,12 +472,13 @@ export async function loadRawAssetPayload(id: string): Promise<{
   videoBlob?: Blob;
 } | null> {
   if (!isIdbAvailable()) return null;
-  const db = await openDb();
-  const tx = db.transaction([STORE_META, STORE_PAYLOAD], 'readonly');
-  const [meta, payload] = await Promise.all([
-    reqPromise<CharacterAssetMeta | undefined>(tx.objectStore(STORE_META).get(id)),
-    reqPromise<StoredAssetPayload | undefined>(tx.objectStore(STORE_PAYLOAD).get(id)),
-  ]);
+  const [meta, payload] = await withDb(async (db) => {
+    const tx = db.transaction([STORE_META, STORE_PAYLOAD], 'readonly');
+    return Promise.all([
+      reqPromise<CharacterAssetMeta | undefined>(tx.objectStore(STORE_META).get(id)),
+      reqPromise<StoredAssetPayload | undefined>(tx.objectStore(STORE_PAYLOAD).get(id)),
+    ]);
+  });
   if (!meta || !payload) return null;
   return {
     meta,
@@ -429,38 +492,41 @@ export async function updateAssetMeta(
   id: string,
   patch: Partial<Pick<CharacterAssetMeta, 'name' | 'favorite' | 'style' | 'note' | 'invertSpin'>>
 ): Promise<CharacterAssetMeta | null> {
-  const db = await openDb();
-  const tx = db.transaction(STORE_META, 'readwrite');
-  const store = tx.objectStore(STORE_META);
-  const existing = await reqPromise<CharacterAssetMeta | undefined>(store.get(id));
-  if (!existing) return null;
-  const next: CharacterAssetMeta = {
-    ...existing,
-    ...patch,
-    name: patch.name !== undefined ? patch.name.trim() || existing.name : existing.name,
-    updatedAt: Date.now(),
-  };
-  store.put(next);
-  await txDone(tx);
-  return next;
+  return withDb(async (db) => {
+    const tx = db.transaction(STORE_META, 'readwrite');
+    const store = tx.objectStore(STORE_META);
+    const existing = await reqPromise<CharacterAssetMeta | undefined>(store.get(id));
+    if (!existing) return null;
+    const next: CharacterAssetMeta = {
+      ...existing,
+      ...patch,
+      name: patch.name !== undefined ? patch.name.trim() || existing.name : existing.name,
+      updatedAt: Date.now(),
+    };
+    store.put(next);
+    await txDone(tx);
+    return next;
+  });
 }
 
 export async function deleteAssetFromVault(id: string): Promise<void> {
-  const db = await openDb();
-  const tx = db.transaction([STORE_META, STORE_PAYLOAD], 'readwrite');
-  tx.objectStore(STORE_META).delete(id);
-  tx.objectStore(STORE_PAYLOAD).delete(id);
-  await txDone(tx);
+  await withDb(async (db) => {
+    const tx = db.transaction([STORE_META, STORE_PAYLOAD], 'readwrite');
+    tx.objectStore(STORE_META).delete(id);
+    tx.objectStore(STORE_PAYLOAD).delete(id);
+    await txDone(tx);
+  });
   revokeAssetUrls(id);
   revokeCoverUrl(id);
 }
 
 export async function clearVault(): Promise<void> {
-  const db = await openDb();
-  const tx = db.transaction([STORE_META, STORE_PAYLOAD], 'readwrite');
-  tx.objectStore(STORE_META).clear();
-  tx.objectStore(STORE_PAYLOAD).clear();
-  await txDone(tx);
+  await withDb(async (db) => {
+    const tx = db.transaction([STORE_META, STORE_PAYLOAD], 'readwrite');
+    tx.objectStore(STORE_META).clear();
+    tx.objectStore(STORE_PAYLOAD).clear();
+    await txDone(tx);
+  });
   for (const id of assetUrlPool.keys()) revokeAssetUrls(id);
   for (const id of coverUrlPool.keys()) revokeCoverUrl(id);
 }
@@ -473,7 +539,6 @@ export async function saveUploadDraft(input: {
 }): Promise<UploadDraftRecord | null> {
   if (!isIdbAvailable()) return null;
   try {
-    const db = await openDb();
     const thumbnailUrl = await createThumbnailDataUrl(input.blob, 160, 220);
     const id = `draft-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const record: StoredUploadDraft = {
@@ -487,21 +552,29 @@ export async function saveUploadDraft(input: {
       createdAt: Date.now(),
     };
 
-    const tx = db.transaction(STORE_DRAFTS, 'readwrite');
-    const store = tx.objectStore(STORE_DRAFTS);
-    const existing = await reqPromise<StoredUploadDraft[]>(store.getAll());
-    store.put(record);
+    const staleIds = await withDb(async (db) => {
+      const tx = db.transaction(STORE_DRAFTS, 'readwrite');
+      const store = tx.objectStore(STORE_DRAFTS);
+      const existing = await reqPromise<StoredUploadDraft[]>(store.getAll());
+      store.put(record);
 
-    const sorted = [...existing, record].sort((a, b) => b.createdAt - a.createdAt);
-    for (const stale of sorted.slice(MAX_UPLOAD_DRAFTS)) {
-      store.delete(stale.id);
-      const old = draftUrlPool.get(stale.id);
+      const sorted = [...existing, record].sort((a, b) => b.createdAt - a.createdAt);
+      const removed: string[] = [];
+      for (const stale of sorted.slice(MAX_UPLOAD_DRAFTS)) {
+        store.delete(stale.id);
+        removed.push(stale.id);
+      }
+      await txDone(tx);
+      return removed;
+    });
+
+    for (const staleId of staleIds) {
+      const old = draftUrlPool.get(staleId);
       if (old) {
         URL.revokeObjectURL(old);
-        draftUrlPool.delete(stale.id);
+        draftUrlPool.delete(staleId);
       }
     }
-    await txDone(tx);
 
     const imageUrl = URL.createObjectURL(record.blob);
     draftUrlPool.set(id, imageUrl);
@@ -523,9 +596,10 @@ export async function saveUploadDraft(input: {
 export async function listUploadDrafts(): Promise<UploadDraftRecord[]> {
   if (!isIdbAvailable()) return [];
   try {
-    const db = await openDb();
-    const tx = db.transaction(STORE_DRAFTS, 'readonly');
-    const all = await reqPromise<StoredUploadDraft[]>(tx.objectStore(STORE_DRAFTS).getAll());
+    const all = await withDb(async (db) => {
+      const tx = db.transaction(STORE_DRAFTS, 'readonly');
+      return reqPromise<StoredUploadDraft[]>(tx.objectStore(STORE_DRAFTS).getAll());
+    });
     return all
       .sort((a, b) => b.createdAt - a.createdAt)
       .map((d) => {
@@ -552,10 +626,11 @@ export async function listUploadDrafts(): Promise<UploadDraftRecord[]> {
 
 export async function deleteUploadDraft(id: string): Promise<void> {
   if (!isIdbAvailable()) return;
-  const db = await openDb();
-  const tx = db.transaction(STORE_DRAFTS, 'readwrite');
-  tx.objectStore(STORE_DRAFTS).delete(id);
-  await txDone(tx);
+  await withDb(async (db) => {
+    const tx = db.transaction(STORE_DRAFTS, 'readwrite');
+    tx.objectStore(STORE_DRAFTS).delete(id);
+    await txDone(tx);
+  });
   const old = draftUrlPool.get(id);
   if (old) {
     URL.revokeObjectURL(old);
@@ -587,7 +662,6 @@ export async function saveGeneratedPortrait(input: {
 }): Promise<GeneratedPortraitRecord | null> {
   if (!isIdbAvailable()) return null;
   try {
-    const db = await openDb();
     const source: 'text' | 'ai-cutout' = input.source || 'text';
     const [{ width, height }, thumbnailUrl] = await Promise.all([
       readBlobDimensions(input.blob),
@@ -608,24 +682,32 @@ export async function saveGeneratedPortrait(input: {
       createdAt: Date.now(),
     };
 
-    const tx = db.transaction(STORE_GENERATED, 'readwrite');
-    const store = tx.objectStore(STORE_GENERATED);
-    const existing = await reqPromise<StoredGeneratedPortrait[]>(store.getAll());
-    store.put(record);
+    const staleIds = await withDb(async (db) => {
+      const tx = db.transaction(STORE_GENERATED, 'readwrite');
+      const store = tx.objectStore(STORE_GENERATED);
+      const existing = await reqPromise<StoredGeneratedPortrait[]>(store.getAll());
+      store.put(record);
 
-    // Keep up to MAX_GENERATED_PORTRAITS per source group independently
-    const sameGroup = [...existing, record]
-      .filter((r) => (r.source || 'text') === source)
-      .sort((a, b) => b.createdAt - a.createdAt);
-    for (const stale of sameGroup.slice(MAX_GENERATED_PORTRAITS)) {
-      store.delete(stale.id);
-      const old = generatedUrlPool.get(stale.id);
+      // Keep up to MAX_GENERATED_PORTRAITS per source group independently
+      const sameGroup = [...existing, record]
+        .filter((r) => (r.source || 'text') === source)
+        .sort((a, b) => b.createdAt - a.createdAt);
+      const removed: string[] = [];
+      for (const stale of sameGroup.slice(MAX_GENERATED_PORTRAITS)) {
+        store.delete(stale.id);
+        removed.push(stale.id);
+      }
+      await txDone(tx);
+      return removed;
+    });
+
+    for (const staleId of staleIds) {
+      const old = generatedUrlPool.get(staleId);
       if (old) {
         URL.revokeObjectURL(old);
-        generatedUrlPool.delete(stale.id);
+        generatedUrlPool.delete(staleId);
       }
     }
-    await txDone(tx);
 
     const imageUrl = URL.createObjectURL(record.blob);
     generatedUrlPool.set(id, imageUrl);
@@ -650,11 +732,12 @@ export async function saveGeneratedPortrait(input: {
 export async function listGeneratedPortraits(): Promise<GeneratedPortraitRecord[]> {
   if (!isIdbAvailable()) return [];
   try {
-    const db = await openDb();
-    const tx = db.transaction(STORE_GENERATED, 'readonly');
-    const all = await reqPromise<StoredGeneratedPortrait[]>(
-      tx.objectStore(STORE_GENERATED).getAll()
-    );
+    const all = await withDb(async (db) => {
+      const tx = db.transaction(STORE_GENERATED, 'readonly');
+      return reqPromise<StoredGeneratedPortrait[]>(
+        tx.objectStore(STORE_GENERATED).getAll()
+      );
+    });
     return all
       .sort((a, b) => b.createdAt - a.createdAt)
       .map((g) => {
@@ -684,10 +767,11 @@ export async function listGeneratedPortraits(): Promise<GeneratedPortraitRecord[
 
 export async function deleteGeneratedPortrait(id: string): Promise<void> {
   if (!isIdbAvailable()) return;
-  const db = await openDb();
-  const tx = db.transaction(STORE_GENERATED, 'readwrite');
-  tx.objectStore(STORE_GENERATED).delete(id);
-  await txDone(tx);
+  await withDb(async (db) => {
+    const tx = db.transaction(STORE_GENERATED, 'readwrite');
+    tx.objectStore(STORE_GENERATED).delete(id);
+    await txDone(tx);
+  });
   const old = generatedUrlPool.get(id);
   if (old) {
     URL.revokeObjectURL(old);

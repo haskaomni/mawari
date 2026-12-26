@@ -341,6 +341,8 @@ export const en: Messages = {
   'creator.extractBtn': 'Save & Open on 3D Stage',
   'creator.extractingBtn': 'Extracting in background...',
   'creator.reuploadVideo': 'Re-upload Video',
+  'creator.downloadRawMp4': 'Download Raw MP4',
+  'creator.retryExtractBtn': 'Retry Save',
   'creator.lightboxSave': 'Download',
   'creator.lightboxClose': 'Close (Esc)',
   'creator.errImageType': 'Please choose a JPG, PNG, or WebP image.',
