@@ -785,9 +785,12 @@ export async function deleteGeneratedPortrait(id: string): Promise<void> {
   }
 }
 
-export function formatBytes(bytes = 0): string {
-  if (!bytes || bytes <= 0) return '0 B';
+export function formatBytes(bytes: number): string {
+  if (bytes <= 0) return '0 B';
   if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024) {
+    const kb = (bytes / 1024).toFixed(1);
+    if (Number(kb) < 1024) return `${kb} KB`;
+  }
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }

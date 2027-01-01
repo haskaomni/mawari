@@ -196,3 +196,18 @@ describe('vaultStorage IndexedDB reconnect resilience', () => {
     expect(getOpenCount()).toBe(3);
   });
 });
+
+import { formatBytes } from '../vaultStorage';
+
+describe('formatBytes', () => {
+  it('promotes rounded kilobyte values at the unit boundary and preserves nearby formatting', () => {
+    expect(formatBytes(1048575)).toBe('1.00 MB');
+    expect(formatBytes(1048576)).toBe('1.00 MB');
+    expect(formatBytes(1048577)).toBe('1.00 MB');
+    expect(formatBytes(1048064)).toBe('1023.5 KB');
+    expect(formatBytes(524288)).toBe('512.0 KB');
+    expect(formatBytes(1024)).toBe('1.0 KB');
+    expect(formatBytes(1)).toBe('1 B');
+    expect(formatBytes(0)).toBe('0 B');
+  });
+});
